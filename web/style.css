@@ -1,0 +1,33 @@
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top,#311d22,#09090c 72%);color:#efe5d7;font:16px/1.55 system-ui;min-height:100vh;display:grid;place-items:center}
+main{width:min(100%,1100px,max(540px,calc(150vh - 310px)));box-shadow:0 12px 80px #0008}
+header,article,dialog{background:#19161a;border:1px solid #594349;color:inherit;padding:14px 22px}
+header,nav{display:flex;align-items:center;gap:10px}
+header{padding:6px 12px;font-size:13px}
+time{margin-left:auto;font:15px monospace}
+strong,b,small{color:#ff8869}
+article{min-height:145px}
+p{margin:5px 0 12px;white-space:pre-line;word-break:keep-all}
+nav{flex-wrap:wrap}
+button,input{font:inherit;background:#2a2227;color:inherit;border:1px solid #765858;padding:7px 14px}
+button{cursor:pointer}
+button:hover,button:focus-visible{background:#78352c;outline:2px solid #ff8665}
+button:disabled{opacity:.5;cursor:default}
+#map{position:relative;aspect-ratio:3/2;background-size:100% 100%;overflow:hidden;box-shadow:inset 0 0 70px #0006}
+.mark{position:absolute;transform:translate(-50%,-50%);background:#170f12dc;font-size:clamp(12px,1.8vw,16px);padding:5px 9px;white-space:nowrap;border-color:#ed8c64}
+.hero{position:absolute;height:23%;transform:translate(-50%,-100%);pointer-events:none;image-rendering:pixelated;transition:top .13s,left .13s}
+.cover{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(#12071036,#110a10ef);gap:6px}
+.cover button{width:190px;background-color:#1e1419db}
+h1{font:clamp(32px,8vw,88px) Georgia,serif;letter-spacing:.13em;margin:0;text-shadow:0 0 35px #d2442c}
+small{letter-spacing:.24em;margin-bottom:10px}
+.moon{width:13%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 67% 38%,#25141c 32%,#a43729 65%,#ff8051);box-shadow:0 0 52px #cb432c66}
+dialog{width:min(94%,480px);max-height:92vh;box-shadow:0 20px 80px #0009}
+dialog::backdrop{background:#08050ac9}
+dialog button{margin:4px}
+h2{margin:4px 0 14px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);max-width:225px;margin:10px auto}
+.grid button{aspect-ratio:1;background:#e7bd85;color:#41221a;border-radius:5px}
+.grid [aria-pressed=true]{background:#120f15;color:#fa8866}
+.shadow{position:absolute;width:4%;height:19%;background:#100913dc;border-radius:30% 30% 45% 45%;transform-origin:50% 0;transition:transform .22s;filter:blur(1px)}
+.beam{position:absolute;inset:0;background:radial-gradient(ellipse at 82% 43%,#ffe59b50,transparent 25%,#0008)}
+@media(max-width:600px){.moon{display:none}.cover{gap:3px}.cover button{padding:3px}header b{display:none}article{padding:12px}}
