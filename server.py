@@ -16,10 +16,12 @@ CLUES = {'room': ('clock', 'desk'), 'store': ('left', 'right'),
          'duty': ('roster', 'radio'), 'relay': ('film', 'mirror')}
 UNLOCKED = {'room': 'hall', 'relay': 'yard'}
 NEXT = {'news': 'eclipse', 'eclipse': 'room', 'hall': 'inspect',
-        'inspect': 'voice', 'voice': 'dorm', 'dorm': 'briefing',
+        'inspect': 'chase', 'voice': 'dorm', 'dorm': 'briefing',
         'briefing': 'duty', 'duty-answered': 'choose',
-        'yard': 'compare', 'compare': 'accuse', 'double': 'hidden'}
+        'yard': 'compare', 'double': 'theft', 'theft': 'replacement',
+        'replacement': 'hidden'}
 ENDS = ('true', 'hidden', 'bad')
+SENSOR_SCENES = {*PATTERNS, 'duty', 'compare', 'accuse'}
 
 
 def read_board():
@@ -51,32 +53,70 @@ def board_mask(run):
                    for v, t in zip(read_board(), run['threshold']))
 
 
+def stable_mask(run):
+    mask = board_mask(run)
+    for _ in range(4):
+        time.sleep(.10)
+        if board_mask(run) != mask:
+            raise ValueError('그림자가 흔들렸어요. 잠시 고정해 주세요.')
+    return mask
+
+
+def numbered_cell(mask):
+    if mask.count('1') != 1:
+        raise ValueError('센서 한 칸만 가려 주세요.')
+    return mask.index('1') + 1
+
+
+def radio_signal(run, mask):
+    if run.get('radio_release'):
+        if '1' in mask:
+            raise ValueError('다음 신호 전에 센서를 모두 드러내 주세요.')
+        run['radio_release'] = False
+        return
+    digit = str(numbered_cell(mask))
+    index = run.get('radio_step', 0)
+    if digit != '271'[index]:
+        raise ValueError('호출 순서가 틀렸어요. 근무표와 녹음을 대조해 보세요.')
+    run['radio_step'] = index + 1
+    if run['radio_step'] == 3:
+        run['scene'] = 'duty-answered'
+    else:
+        run['radio_release'] = True
+
+
 def advance(r, a, value):
     s = r['scene']
     if a == 'next' and s in NEXT:
         r['scene'] = NEXT[s]
+    elif a == 'escape-chase' and s == 'chase':
+        r['scene'] = 'voice'
     elif a == 'find' and value in CLUES.get(s, ()):
         if value not in r['clues']:
             r['clues'].append(value)
     elif a == 'radio' and s == 'duty' and set(CLUES[s]) <= set(r['clues']):
-        if value != '271':
-            raise ValueError('호출 순서가 틀렸어요. 근무표의 번호를 녹음 순서대로 입력하세요.')
-        r['scene'] = 'duty-answered'
+        radio_signal(r, stable_mask(r))
     elif a == 'partner' and s == 'choose' and value in ('민재', '도윤'):
         r.update(scene='store', partner=value, clues=[])
-    elif a == 'pick' and s == 'accuse' and value in ('태성', '민재', '도윤'):
-        r['scene'] = 'true' if value == '도윤' else 'bad'
+    elif a == 'aim' and s in ('compare', 'accuse'):
+        cell = numbered_cell(stable_mask(r))
+        if cell not in (1, 3):
+            raise ValueError('왼쪽은 1번, 오른쪽은 3번 칸을 가려 주세요.')
+        r['beam'] = 'left' if cell == 1 else 'right'
+        if cell == 3:
+            r['scene'] = 'accuse'
+    elif a == 'pick' and s == 'accuse':
+        cell = numbered_cell(stable_mask(r))
+        if cell not in (4, 5, 6):
+            raise ValueError('지목할 사람에 맞춰 4번, 5번, 6번 중 한 칸을 가려 주세요.')
+        r['scene'] = 'true' if cell == 6 else 'bad'
     elif a == 'unlock' and s in PATTERNS and set(CLUES[s]) <= set(r['clues']):
-        if r['mode'] == 'sensor':
-            value = board_mask(r)
-            for _ in range(4):
-                time.sleep(.10)
-                if board_mask(r) != value:
-                    raise ValueError('그림자가 흔들렸어요. 잠시 고정해 주세요.')
-        if value != PATTERNS[s]:
+        if stable_mask(r) != PATTERNS[s]:
             raise ValueError('잠금이 풀리지 않았어요. 두 단서를 겹쳐 보세요.')
         r['scene'] = UNLOCKED[s] if s in UNLOCKED else (
             'double' if r['partner'] == '도윤' else 'relay')
+    else:
+        raise ValueError('현재 장면에서 사용할 수 없는 입력입니다.')
     if s != r['scene'] and r['scene'] in CLUES:
         r['clues'] = []
 
@@ -109,36 +149,34 @@ def api(db, p):
     if a == 'rank':
         return db.execute('SELECT name,ms FROM scores WHERE mode=? ORDER BY ms,rowid LIMIT 10',(v,)).fetchall()
     if a == 'new':
-        if v not in ('screen','sensor'):
-            raise ValueError('입력 모드를 선택하세요.')
-        r = dict(id=secrets.token_hex(16), mode=v, name=str(p.get('name','')).strip()[:12] or '무명',
+        if v not in (None, 'sensor'):
+            raise ValueError('센서판으로 게임을 시작해 주세요.')
+        r = dict(id=secrets.token_hex(16), mode='sensor', name=str(p.get('name','')).strip()[:12] or '무명',
                  scene='news', start=time.time(), clues=[], rev=0)
-        if v == 'sensor':
-            settings = calibration(db, 'calibration')
-            if 'threshold' not in settings:
-                raise ValueError('메뉴의 설정에서 센서판을 먼저 보정해 주세요.')
-            read_board()
-            r['threshold'] = settings['threshold']
+        settings = calibration(db, 'calibration')
+        if 'threshold' not in settings:
+            raise ValueError('메뉴의 설정에서 센서판을 먼저 보정해 주세요.')
+        read_board()
+        r['threshold'] = settings['threshold']
     else:
         row = db.execute('SELECT data FROM runs WHERE id=?',(p.get('id'),)).fetchone()
         if not row:
             raise ValueError('저장된 기록이 없습니다.')
         r = json.loads(row[0])
-        if r['mode'] == 'sensor':
-            settings = calibration(db, 'calibration')
-            if 'threshold' in settings:
-                r['threshold'] = settings['threshold']
+        settings = calibration(db, 'calibration')
+        if 'threshold' in settings:
+            r['threshold'] = settings['threshold']
         if a == 'load':
             return r
         if p.get('rev') != r['rev']:
             raise ValueError('진행 상황이 변경됐어요. 메뉴에서 이어하기를 눌러 주세요.')
-        if a == 'sample' and r['mode']=='sensor' and r['scene'] in PATTERNS:
+        if a == 'sample' and r['scene'] in SENSOR_SCENES:
             return board_mask(r)
         advance(r,a,v)
         r['rev'] += 1
         if r['scene'] in ENDS:
             r['ms'] = max(0,round((time.time()-r['start'])*1000))
-            if r['scene']=='true':
+            if r['scene']=='true' and r['mode']=='sensor':
                 db.execute('INSERT INTO scores VALUES(?,?,?,?)',(r['id'],r['name'],r['mode'],r['ms']))
     db.execute('INSERT OR REPLACE INTO runs VALUES(?,?)',(r['id'],json.dumps(r)))
     return r

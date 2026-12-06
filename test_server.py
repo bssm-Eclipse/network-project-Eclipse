@@ -5,6 +5,36 @@ import server
 
 
 class Sensors(unittest.TestCase):
+    @patch('server.stable_mask')
+    def test_radio_reads_one_sensor_and_requires_release(self, read):
+        run = dict(scene='duty', clues=['radio', 'roster'])
+        read.return_value = '100000000'
+        with self.assertRaisesRegex(ValueError, '호출 순서'):
+            server.advance(run, 'radio', '271')
+        read.return_value = '010000000'
+        server.advance(run, 'radio', None)
+        self.assertEqual(run['radio_step'], 1)
+        read.return_value = '000000100'
+        with self.assertRaisesRegex(ValueError, '모두 드러내'):
+            server.advance(run, 'radio', None)
+        for mask in ('000000000', '000000100', '000000000', '100000000'):
+            read.return_value = mask
+            server.advance(run, 'radio', None)
+        self.assertEqual(run['scene'], 'duty-answered')
+
+    @patch('server.stable_mask')
+    def test_yard_uses_board_for_aim_and_pick(self, read):
+        run = dict(scene='compare')
+        with self.assertRaisesRegex(ValueError, '현재 장면'):
+            server.advance(run, 'next', None)
+        read.return_value = '001000000'
+        server.advance(run, 'aim', None)
+        self.assertEqual(run['beam'], 'right')
+        self.assertEqual(run['scene'], 'accuse')
+        read.return_value = '000100000'
+        server.advance(run, 'pick', '도윤')
+        self.assertEqual(run['scene'], 'bad')
+
     @patch('server.read_board')
     def test_calibrate_and_unlock(self, read):
         db = sqlite3.connect(':memory:')

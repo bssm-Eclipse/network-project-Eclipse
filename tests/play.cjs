@@ -1,46 +1,102 @@
-const {chromium}=require('playwright')
+const { writeFileSync, renameSync } = require('node:fs')
+const assert = require('node:assert/strict')
+const { chromium } = require('playwright')
+
 async function test(){
- const b=await chromium.launch({channel:'chrome'})
+ const file = process.env.ECLIPSE_TEST_BOARD
+ assert(file, 'Set ECLIPSE_TEST_BOARD to the mask file used by tests/serve.py.')
+ const url = process.env.ECLIPSE_TEST_URL || 'http://127.0.0.1:8766'
+ const browser = await chromium.launch({channel:'chrome'})
  try{
- const p=await b.newPage()
- p.setDefaultTimeout(6500)
- p.on('pageerror',error=>{throw error})
- const button=name=>p.getByRole('button',{name,exact:true})
- async function click(...names){
-  for(const name of names){
-   await button(name).click()
-   await p.waitForFunction(()=>!document.querySelector('#map[data-moving]'))
-   await p.waitForTimeout(240)
+  const page = await browser.newPage()
+  page.setDefaultTimeout(6500)
+  page.on('pageerror',error=>{throw error})
+  const button = name=>page.getByRole('button',{name,exact:true})
+  async function click(...names){
+   for(const name of names){
+    await button(name).click()
+    await page.waitForFunction(()=>!document.querySelector('#map[data-moving]'))
+    await page.waitForTimeout(160)
+   }
   }
+  function cover(...covered){
+   const mask = Array.from({length:9},(_,i)=>covered.includes(i+1)?'1':'0').join('')
+   writeFileSync(file+'.next',mask)
+   renameSync(file+'.next',file)
+  }
+  await page.goto(url)
+  await click('새 게임','게임 시작')
+  await page.getByRole('alert').filter({hasText:'보정'}).waitFor()
+  await click('닫기','설정')
+  cover()
+  await click('1. 밝은 상태 측정')
+  await button('2. 어두운 상태 측정').isEnabled()
+  cover(1,2,3,4,5,6,7,8,9)
+  await click('2. 어두운 상태 측정')
+  await page.getByText(/보정값을 저장했습니다/).waitFor()
+  for(const end of ['TRUE','BAD','HIDDEN']){
+   cover()
+   await page.goto(url)
+   await click('새 게임','게임 시작','다음 날','눈을 뜬다')
+   const hero = page.getByRole('img',{name:'주인공',exact:true})
+   const x = (await hero.boundingBox()).x
+   await page.keyboard.down('d')
+   await page.locator('.hero.walking').waitFor()
+   await page.waitForTimeout(150)
+   await page.keyboard.up('d')
+   assert((await hero.boundingBox()).x>x,'held key did not move hero')
+   await click('벽시계')
+   await page.reload()
+   await click('이어하기','책상','출입문','잠금 해제')
+   await page.getByText(/잠금이 풀리지/).waitFor()
+   assert.equal(await page.locator('dialog .sensor-grid button').count(),0)
+   cover(1,5,8)
+   await click('잠금 해제','형체 비추기')
+   assert.equal(await page.locator('.cast-shadow').count(),1)
+   await click('뒤로 물러난다','달린다')
+   if(end==='TRUE'){
+    await page.getByText(/붙잡혔습니다/).waitFor()
+    await click('추격 다시 시도','달린다')
+   }
+   await page.keyboard.down('a')
+   await button('문으로').waitFor()
+   await page.keyboard.up('a')
+   await click('문으로','민재에게 묻는다','당직실로 이동','근무표','녹음 재생','무전기 호출')
+   cover(1)
+   await click('신호 보내기')
+   await page.getByText(/호출 순서가 틀렸어요/).waitFor()
+   for(const digit of [2,7,1]){
+    cover(digit)
+    await click('신호 보내기')
+    if(digit===1)break
+    await button('센서 드러내기 확인').waitFor()
+    cover()
+    await click('센서 드러내기 확인')
+    await button('신호 보내기').waitFor()
+   }
+   await click('생존자들에게 돌아간다',
+    end==='HIDDEN'?'도윤과 간다':'민재와 간다','선반 비추기','공구 비추기','배터리 상자')
+   cover(1,5,9)
+   await click('잠금 해제')
+   if(end==='HIDDEN'){
+    await click('그림자를 확인한다','손전등이 꺼진다','문이 닫힌다')
+   }else{
+    await click('정비 필름','덮개 메모','조명 잠금')
+    cover(2,3,5,9)
+    await click('잠금 해제','손전등 들기')
+    cover(3)
+    await click('빛 방향 확인')
+    await button('가린 칸으로 지목').waitFor()
+    cover(end==='TRUE'?6:4)
+    await click('가린 칸으로 지목')
+   }
+   await page.getByText(end+' ENDING').waitFor()
+   console.log(end)
+  }
+  await click('탈출 기록')
+  assert.equal(await page.locator('li').count(),1,'expected one score on clean database')
+ }finally{
+  await browser.close()
  }
- for(const end of ['TRUE','BAD','HIDDEN']){
-  await p.goto(process.env.ECLIPSE_TEST_URL || 'http://127.0.0.1:8766')
-  await click('새 게임','게임 시작','다음 날','눈을 뜬다')
-  const hero=p.getByRole('img',{name:'주인공',exact:true})
-  const x=(await hero.boundingBox()).x
-  await p.keyboard.down('d')
-  await p.locator('.hero.walking').waitFor()
-  await p.waitForTimeout(150)
-  await p.keyboard.up('d')
-  if((await hero.boundingBox()).x<=x)throw Error('held key did not move hero')
-  await click('벽시계')
-  await p.reload()
-  await click('이어하기','책상','출입문','잠금 해제')
-  await p.getByText(/잠금이 풀리지/).waitFor()
-  await click('1','5','8','잠금 해제','형체 비추기','뒤로 물러난다','문으로','민재에게 묻는다','당직실로 이동',
-   '근무표','녹음 재생','무전기 호출','송신')
-  await p.getByText(/호출 순서가 틀렸어요/).waitFor()
-  await p.getByLabel('호출 번호 세 자리').fill('271')
-  await click('송신','생존자들에게 돌아간다',
-   end==='HIDDEN'?'도윤과 간다':'민재와 간다','선반 비추기','공구 비추기','배터리 상자','1','5','9','잠금 해제')
-  if(end==='HIDDEN')await click('발밑을 본다')
-  else await click('정비 필름','덮개 메모','조명 잠금','2','3','5','9','잠금 해제',
-   '손전등 들기','빛 방향 바꾸기','지목하기',end==='BAD'?'태성':'도윤')
-  await p.getByText(end+' ENDING').waitFor()
-  console.log(end)
- }
- await click('탈출 기록')
- if(await p.locator('li').count()!==1)throw Error('expected one score on clean database')
- }finally{await b.close()}
 }
-test().catch(e=>{console.error(e);process.exitCode=1})
+test().catch(error=>{console.error(error);process.exitCode=1})
