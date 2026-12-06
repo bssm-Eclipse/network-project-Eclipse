@@ -79,7 +79,7 @@ async function test(){
    cover(1,5,9)
    await click('잠금 해제')
    if(end==='HIDDEN'){
-    await click('그림자를 확인한다','손전등이 꺼진다','문이 닫힌다')
+    await click('그림자를 확인한다','손전등이 꺼진다','문이 닫힌다','출입 기록을 덮는다')
    }else{
     await click('정비 필름','덮개 메모','조명 잠금')
     cover(2,3,5,9)
@@ -89,6 +89,16 @@ async function test(){
     await button('가린 칸으로 지목').waitFor()
     cover(end==='TRUE'?6:4)
     await click('가린 칸으로 지목')
+    if(end==='TRUE'){
+     await click('연병장에서 달아난다','추격 시작')
+     await button('연병장 추격 다시 시도').waitFor()
+     await click('연병장 추격 다시 시도','추격 시작','비상등 아래로')
+     await button('열린 옆 통로').waitFor()
+     await page.reload()
+     await click('이어하기','통로로 달린다','열린 옆 통로','새벽길을 따라간다')
+    }else{
+     await click('뒤를 돌아본다','무전을 잡는다','녹음이 끝난다')
+    }
    }
    await page.getByText(end+' ENDING').waitFor()
    console.log(end)

@@ -475,6 +475,31 @@ function shadows(){
  })
  actions.prepend(aimButton)
 }
+const lampPoint=[23,53]
+const passagePoint=[10,73]
+
+function yardLighting(){
+ const light=node(map,'div','','yard-light')
+ const [x,y]=lampPoint
+ light.style.setProperty('--lamp-x',x+'%')
+ light.style.setProperty('--lamp-y',y+'%')
+ return light
+}
+function castYardShadow(sprite,x,y){
+ const shadow=castShadow(sprite)
+ shadow.classList.add('yard-shadow')
+ shadow.style.setProperty('--angle','-32deg')
+ at(shadow,x,y-1)
+ return shadow
+}
+function runChase(stranger,x,y,yard){
+ player.inactive=false
+ chase={stranger,x,y,yard,elapsed:0,heartbeat:0,stopped:false}
+ stranger.classList.add('hunter')
+ map.classList.add('pursuit')
+ setMood('danger')
+ effect('wake')
+}
 function chaseScene(){
  scene('hall','02　복도')
  const stranger=characterSprite('도윤',85,53,'left')
@@ -485,49 +510,123 @@ function chaseScene(){
  setMood('uneasy')
  say('주인공','저 사람이 나를 향해 고개를 든다. 왼쪽 문까지 달려야 해.',
   ['달린다',()=>{
-   player.inactive=false
-   chase={stranger,x:85,y:53,elapsed:0,heartbeat:0,stopped:false}
-   stranger.classList.add('hunter')
-   map.classList.add('pursuit')
-   setMood('danger')
-   effect('wake')
+   runChase(stranger,85,53,false)
    const door=node(map,'div','왼쪽 문','escape-door')
    at(door,9,54)
    say('복도','← / A 키를 누르고 있거나 왼쪽 문을 클릭해 달리세요.')
   }])
 }
+function yardGoal(point,label){
+ const sign=node(map,'button',label,'yard-goal')
+ sign.type='button'
+ at(sign,...point)
+ sign.onclick=()=>{
+  if(busy||!chase||chase.stopped)return
+  keys.clear()
+  destination={point}
+  map.dataset.moving=''
+ }
+ return sign
+}
+function yardPreparation(){
+ scene('yard','05　연병장')
+ const sprint=run.scene==='yard-sprint'
+ const [x,y]=sprint?[38,52]:[76,70]
+ const stranger=characterSprite('도윤',x,y,'left')
+ stranger.classList.add('yard-sprite','hall-stranger')
+ stranger.setAttribute('aria-label','도윤의 모습을 한 괴물')
+ soldier(...(sprint?[24,56]:[55,71]),[8,90,49,88])
+ player.classList.add('yard-sprite')
+ player.inactive=true
+ const light=yardLighting()
+ light.classList.toggle('lit',sprint)
+ const [guardX,guardY]=sprint?[15,69]:[29,57]
+ characterSprite('민재',guardX,guardY,'left').classList.add('yard-sprite')
+ characterSprite('태성',13,75,'left').classList.add('yard-sprite')
+ say('민재',sprint?'등이 켜졌어! 불빛이 버티는 동안 왼쪽 아래 통로로 뛰어!'
+  :'태성은 통로 문에 가 있어. 넌 왼쪽 비상등까지 뛰어! 내가 불을 켜면 놈이 잠깐 멈출 거야.',[
+  sprint?'통로로 달린다':'추격 시작',()=>{
+   runChase(stranger,x,y,true)
+   chase.light=light
+   chase.goal=yardGoal(sprint?passagePoint:lampPoint,sprint?'열린 옆 통로':'비상등 아래로')
+   say('연병장',sprint?'열린 옆 통로까지 달리세요. 불빛이 약해지기 전에 빠져나가야 합니다.'
+    :'비상등 아래로 달리세요. 표식을 클릭하거나 방향키로 이동할 수 있습니다.')
+  }
+ ])
+}
+function freezeChase(){
+ chase.stopped=true
+ keys.clear()
+ destination=null
+ delete map.dataset.moving
+}
+function finishChase(action){
+ const place=chase.yard?'연병장':'복도'
+ const retry=chase.yard?yardPreparation:chaseScene
+ freezeChase()
+ busy=true
+ go(action).then(()=>effect('latch')).catch(error=>{
+  say(place,error.message,['다시 시도',retry])
+ }).finally(()=>{busy=false})
+}
+function reachLamp(){
+ const encounter=chase
+ freezeChase()
+ busy=true
+ api('yard-lamp').then(updated=>{
+  run=updated
+  encounter.light.classList.add('lit')
+  encounter.goal.remove()
+  encounter.goal=yardGoal(passagePoint,'열린 옆 통로')
+  encounter.elapsed=0
+  encounter.heartbeat=0
+  encounter.stopped=false
+  effect('latch')
+  say('민재','지금이야! 놈이 빛을 피하는 동안 왼쪽 아래 옆 통로로 뛰어!')
+ }).catch(error=>{
+  say('연병장',error.message,['다시 시도',yardPreparation])
+ }).finally(()=>{busy=false})
+}
+function distanceTo(x,y){
+ return Math.hypot(pos[0]-x,(pos[1]-y)/1.5)
+}
 function followChase(dt){
  chase.elapsed+=dt
- if(pos[0]<=11){
-  chase.stopped=true
-  keys.clear()
-  destination=null
-  delete map.dataset.moving
-  busy=true
-  go('escape-chase').then(()=>effect('latch')).catch(error=>{
-   say('복도',error.message,['다시 시도',chaseScene])
-  }).finally(()=>{busy=false})
+ if(!chase.yard&&pos[0]<=11){
+  finishChase('escape-chase')
   return
+ }
+ if(chase.yard){
+  if(run.scene==='yard-chase'&&distanceTo(...lampPoint)<4){
+   reachLamp()
+   return
+  }
+  if(run.scene==='yard-sprint'&&distanceTo(...passagePoint)<4){
+   finishChase('escape-yard')
+   return
+  }
  }
  if(chase.elapsed>=chase.heartbeat){
   effect('near')
   chase.heartbeat=chase.elapsed+.52
  }
- if(chase.elapsed<.48)return
+ const lit=run.scene==='yard-sprint'
+ const delay=chase.yard?(lit?1.12:.72):.48
+ if(chase.elapsed<delay)return
  const dx=pos[0]-chase.x, dy=(pos[1]-chase.y)/1.5
  const distance=Math.hypot(dx,dy)
  if(distance<4.4){
-  chase.stopped=true
-  keys.clear()
-  destination=null
-  delete map.dataset.moving
+  freezeChase()
   const cover=node(map,'div','','capture-cover')
-  node(cover,'strong','발소리가 멈췄다.')
+  node(cover,'strong',chase.yard?'등 뒤에서 도윤의 목소리가 들린다.':'발소리가 멈췄다.')
   map.classList.add('caught')
   setMood('aftermath')
   effect('caught')
-  say('복도','붙잡혔습니다. 추격 직전부터 다시 시작합니다. 탈출 시간은 계속 흐릅니다.',
-   ['추격 다시 시도',chaseScene])
+  const place=chase.yard?'연병장':'복도'
+  const retry=chase.yard?yardPreparation:chaseScene
+  say(place,'붙잡혔습니다. 직전 지점부터 다시 시작합니다. 탈출 시간은 계속 흐릅니다.',[
+   chase.yard?'연병장 추격 다시 시도':'추격 다시 시도',retry
+  ])
   return
  }
  const speed=chase.elapsed>2.8?39:30
@@ -537,16 +636,16 @@ function followChase(dt){
  at(chase.stranger,chase.x,chase.y)
 }
 const endings={
- true:['TRUE ENDING','마지막 빛','“네 그림자만 움직임이 달라.” 비상등이 켜지자 도윤의 그림자가 붉은 안개로 흩어진다. 세 사람은 연병장을 빠져나간다. 빛이 돌아왔다.'],
- bad:['BAD ENDING','잘못된 그림자','“나는 사람이야!” 뒤에서 도윤이 웃는다. 조명이 하나씩 꺼지고 그림자가 뒤엉킨다. ……전 부대원에게 알린다. 현재 생존 인원을 확인할 수 없다.'],
- hidden:['HIDDEN ENDING','대역','민재는 배터리를 받았다. 돌아온 병사는 내 목소리로 대답했다. 발밑에는 내 그림자까지 있었다. 창고 안에서는 더 이상 아무 소리도 들리지 않았다.']
+ true:['TRUE ENDING','마지막 빛','울타리 밖으로 세 사람의 그림자가 길게 늘어졌다. 모두 발을 멈췄다. 이번엔 그림자도 동시에 멈췄다.'],
+ bad:['BAD ENDING','잘못된 그림자','새벽까지 응답한 사람은 없었다. 녹음 끝에는 우리 셋이 동시에 문을 두드리는 소리만 남았다.'],
+ hidden:['HIDDEN ENDING','대역','출입 기록에는 셋이 살아 돌아왔다고 적혔다. 아무도 내 이름을 실종자 명단에 올리지 않았다.']
 }
 function render(){
  const s=run.scene,next=label=>[label,()=>go()]
  setMood(endings[s]?'aftermath':['hall','inspect','chase','double','theft','replacement','compare','accuse'].includes(s)?'uneasy':'quiet')
  if(endings[s]){
   const [tag,title,text]=endings[s]
-  scene(s==='hidden'?'store':'yard','종료')
+  scene(s==='bad'?'yard':'passage','종료')
   const cover=node(map,'div','','cover')
   node(cover,'small',tag);node(cover,'h2',title)
   if(s==='true')node(cover,'p',run.name+' · '+format(run.ms))
@@ -608,6 +707,41 @@ function render(){
   const copy=characterSprite('주인공',77,68,'left')
   at(castShadow(copy),77,67)
   say('민재','“도윤이는?”\n내 얼굴을 한 것이 배터리를 내민다. “창고에 남았어. 일단 여기서 나가야겠어.” 내 목소리다. 민재는 그 발밑의 그림자를 보고 길을 비켜 준다.',next('문이 닫힌다'))
+ }else if(s==='hidden-gate'){
+  scene('passage','옆 통로 밖')
+  const copy=characterSprite('주인공',53,72,'left')
+  castYardShadow(copy,53,72)
+  characterSprite('민재',40,76,'left')
+  characterSprite('태성',35,67,'left')
+  say('당직병','“출입 기록에 이름만 써. 셋이네.”\n내 이름이 적힌다. 서명을 끝낸 대역이 잠긴 창고 쪽으로 고개를 돌린다. 내 그림자는 그 발에 붙은 채 움직인다.',next('출입 기록을 덮는다'))
+ }else if(s==='yard-reveal'){
+  yardScene()
+  characterSprite('주인공',55,81,'right').classList.add('yard-sprite')
+  map.classList.add('blackout')
+  say('주인공','“오른쪽으로 빛을 바꿨을 때 네 그림자만 늦게 움직였어. 복도에서 나를 쫓던 것도 너였지.”\n도윤은 고개를 끄덕인다. 그가 한 발도 떼기 전에 발밑의 그림자부터 우리 쪽으로 뻗는다.',next('연병장에서 달아난다'))
+ }else if(s==='yard-chase'||s==='yard-sprint'){
+  yardPreparation()
+ }else if(s==='true-epilogue'){
+  scene('passage','옆 통로 밖')
+  const group=[['태성',34,68],['민재',42,76],['주인공',56,72]]
+  for(const [name,x,y] of group)castYardShadow(characterSprite(name,x,y,'left'),x,y)
+  say('태성','“문 닫았어. 저놈은 불빛 앞에서 멈췄고, 우리 셋은 밖으로 나왔어.”\n철문 너머에서 도윤의 목소리가 한 번 더 이름을 부른다. 이번엔 아무도 대답하지 않는다.',next('새벽길을 따라간다'))
+ }else if(s==='bad-accusation'){
+  yardScene()
+  say(run.accused+' · 생존자','“내 발만 보지 말고 빛을 다시 움직여 봐. 내 그림자는 바로 따라왔잖아.”\n우리가 서로에게 손전등을 겨눈 사이, 뒤에 있던 도윤은 비상등으로 이어진 전선을 집어 든다.',[
+   '뒤를 돌아본다',()=>{effect('blackout');return go()}
+  ])
+ }else if(s==='bad-blackout'){
+  yardScene()
+  map.classList.add('blackout')
+  for(const sprite of map.querySelectorAll('.yard-sprite'))sprite.hidden=true
+  say('민재','“등이 꺼졌어. 나는 여기 있어. 내 목소리가 또 들려도 그쪽으로 가지 마.”\n왼쪽 통로에서 똑같은 목소리가 손짓한다. 문이 닫히는 소리가 난다.',[
+   '무전을 잡는다',()=>{effect('radio');return go()}
+  ])
+ }else if(s==='bad-radio'){
+  scene('duty','당직실 · 마지막 녹음')
+  map.classList.add('blackout')
+  say('무전 기록','“옆 통로에서 세 명 보인다. 다들 같은 이름을 댄다. 안에서 목소리가 들려도 문 열지 마.”\n채널이 잠시 비었다. 마지막으로 도윤의 목소리가 들린다. “이제 불 꺼도 돼.”',next('녹음이 끝난다'))
  }else if(s==='yard'){
   yardScene()
   say('민재','비상등이 켜졌어. 그런데 저기 서 있는 사람 중 한 명은 우리가 알던 사람이 아니야. 발밑을 비춰 봐.',next('손전등 들기'))

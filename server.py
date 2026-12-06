@@ -19,7 +19,9 @@ NEXT = {'news': 'eclipse', 'eclipse': 'room', 'hall': 'inspect',
         'inspect': 'chase', 'voice': 'dorm', 'dorm': 'briefing',
         'briefing': 'duty', 'duty-answered': 'choose',
         'yard': 'compare', 'double': 'theft', 'theft': 'replacement',
-        'replacement': 'hidden'}
+        'replacement': 'hidden-gate', 'hidden-gate': 'hidden',
+        'yard-reveal': 'yard-chase', 'true-epilogue': 'true',
+        'bad-accusation': 'bad-blackout', 'bad-blackout': 'bad-radio', 'bad-radio': 'bad'}
 ENDS = ('true', 'hidden', 'bad')
 SENSOR_SCENES = {*PATTERNS, 'duty', 'compare', 'accuse'}
 
@@ -91,6 +93,10 @@ def advance(r, a, value):
         r['scene'] = NEXT[s]
     elif a == 'escape-chase' and s == 'chase':
         r['scene'] = 'voice'
+    elif a == 'yard-lamp' and s == 'yard-chase':
+        r['scene'] = 'yard-sprint'
+    elif a == 'escape-yard' and s == 'yard-sprint':
+        r['scene'] = 'true-epilogue'
     elif a == 'find' and value in CLUES.get(s, ()):
         if value not in r['clues']:
             r['clues'].append(value)
@@ -109,7 +115,9 @@ def advance(r, a, value):
         cell = numbered_cell(stable_mask(r))
         if cell not in (4, 5, 6):
             raise ValueError('지목할 사람에 맞춰 4번, 5번, 6번 중 한 칸을 가려 주세요.')
-        r['scene'] = 'true' if cell == 6 else 'bad'
+        r['scene'] = 'yard-reveal' if cell == 6 else 'bad-accusation'
+        if cell != 6:
+            r['accused'] = '태성' if cell == 4 else '민재'
     elif a == 'unlock' and s in PATTERNS and set(CLUES[s]) <= set(r['clues']):
         if stable_mask(r) != PATTERNS[s]:
             raise ValueError('잠금이 풀리지 않았어요. 두 단서를 겹쳐 보세요.')
@@ -174,9 +182,9 @@ def api(db, p):
             return board_mask(r)
         advance(r,a,v)
         r['rev'] += 1
-        if r['scene'] in ENDS:
+        if 'ms' not in r and (r['scene'] in ENDS or r['scene'] == 'true-epilogue'):
             r['ms'] = max(0,round((time.time()-r['start'])*1000))
-            if r['scene']=='true' and r['mode']=='sensor':
+            if r['scene']=='true-epilogue' and r['mode']=='sensor':
                 db.execute('INSERT INTO scores VALUES(?,?,?,?)',(r['id'],r['name'],r['mode'],r['ms']))
     db.execute('INSERT OR REPLACE INTO runs VALUES(?,?)',(r['id'],json.dumps(r)))
     return r

@@ -33,7 +33,33 @@ class Sensors(unittest.TestCase):
         self.assertEqual(run['scene'], 'accuse')
         read.return_value = '000100000'
         server.advance(run, 'pick', '도윤')
-        self.assertEqual(run['scene'], 'bad')
+        self.assertEqual(run['scene'], 'bad-accusation')
+        self.assertEqual(run['accused'], '태성')
+
+    @patch('server.stable_mask', return_value='000001000')
+    def test_right_accusation_scores_only_after_yard_escape(self, read):
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        server.init(db)
+        initial = dict(id='yard-test', name='시험', mode='sensor', scene='accuse',
+                       rev=0, start=server.time.time() - 2)
+        db.execute('INSERT INTO runs VALUES (?,?)', (initial['id'], server.json.dumps(initial)))
+
+        def step(run, action):
+            return server.api(db, {'id':run['id'], 'rev':run['rev'], 'action':action})
+
+        reveal = step(initial, 'pick')
+        self.assertEqual(reveal['scene'], 'yard-reveal')
+        self.assertFalse(server.api(db, {'action':'rank', 'value':'sensor'}))
+        chase = step(reveal, 'next')
+        with self.assertRaisesRegex(ValueError, '현재 장면'):
+            step(chase, 'escape-yard')
+        sprint = step(chase, 'yard-lamp')
+        epilogue = step(sprint, 'escape-yard')
+        self.assertEqual(epilogue['scene'], 'true-epilogue')
+        self.assertEqual(step(epilogue, 'next')['ms'], epilogue['ms'])
+        self.assertEqual(server.api(db, {'action':'rank', 'value':'sensor'}),
+                         [('시험', epilogue['ms'])])
 
     @patch('server.read_board')
     def test_calibrate_and_unlock(self, read):
