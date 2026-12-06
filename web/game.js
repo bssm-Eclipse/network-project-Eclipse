@@ -1,4 +1,4 @@
-import {effect, setMood} from './audio.js'
+import {effect, setChaseProximity, setMood} from './audio.js'
 
 const $=s=>document.querySelector(s), map=$('#map'), modal=$('dialog')
 let run, busy=false, player, targets, pos, bounds
@@ -564,6 +564,7 @@ function finishChase(action){
  const place=chase.yard?'연병장':'복도'
  const retry=chase.yard?yardPreparation:chaseScene
  freezeChase()
+ setMood('aftermath')
  busy=true
  go(action).then(()=>effect('latch')).catch(error=>{
   say(place,error.message,['다시 시도',retry])
@@ -581,6 +582,7 @@ function reachLamp(){
   encounter.elapsed=0
   encounter.heartbeat=0
   encounter.stopped=false
+  setChaseProximity(0)
   effect('latch')
   say('민재','지금이야! 놈이 빛을 피하는 동안 왼쪽 아래 옆 통로로 뛰어!')
  }).catch(error=>{
@@ -592,6 +594,8 @@ function distanceTo(x,y){
 }
 function followChase(dt){
  chase.elapsed+=dt
+ const distance=distanceTo(chase.x,chase.y)
+ setChaseProximity((33-distance)/27)
  if(!chase.yard&&pos[0]<=11){
   finishChase('escape-chase')
   return
@@ -614,7 +618,6 @@ function followChase(dt){
  const delay=chase.yard?(lit?1.12:.72):.48
  if(chase.elapsed<delay)return
  const dx=pos[0]-chase.x, dy=(pos[1]-chase.y)/1.5
- const distance=Math.hypot(dx,dy)
  if(distance<4.4){
   freezeChase()
   const cover=node(map,'div','','capture-cover')
