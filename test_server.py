@@ -1,3 +1,4 @@
+import sqlite3
 import unittest
 from unittest.mock import patch
 import server
@@ -6,13 +7,23 @@ import server
 class Sensors(unittest.TestCase):
     @patch('server.read_board')
     def test_calibrate_and_unlock(self, read):
-        r = dict(scene='room', mode='sensor', clues=['clock','desk'])
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        server.init(db)
+        start = {'action':'new', 'value':'sensor'}
+        with self.assertRaisesRegex(ValueError,'설정'):
+            server.api(db,start)
         read.return_value = [800]*9
-        server.advance(r,'bright',None)
+        self.assertEqual(server.api(db,{'action':'calibration-bright'}),
+                         {'ready':False,'pending':True})
         with self.assertRaises(ValueError):
-            server.advance(r,'dark',None)
+            server.api(db,{'action':'calibration-dark'})
         read.return_value = [100]*9
-        server.advance(r,'dark',None)
+        self.assertEqual(server.api(db,{'action':'calibration-dark'}),
+                         {'ready':True,'pending':False})
+        r = server.api(db,start)
+        self.assertEqual(r['threshold'],[450]*9)
+        r.update(scene='room',clues=['clock','desk'])
         with self.assertRaises(ValueError):
             server.advance(r,'unlock','100010010')
         read.return_value = [100,800,800,800,100,800,800,100,800]

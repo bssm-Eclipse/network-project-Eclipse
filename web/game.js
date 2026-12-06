@@ -1,6 +1,9 @@
 const $=s=>document.querySelector(s), map=$('#map'), modal=$('dialog')
 let run, busy=false, audio, player, targets, pos, bounds, angle=-48
 const modes={screen:'화면 입력',sensor:'센서판'}
+const characters=['주인공','태성','민재','도윤']
+const directions={down:0,left:1,right:2,up:3}
+const inputMode=()=>localStorage.eclipseInput==='sensor'?'sensor':'screen'
 const hints={
  clock:'시계가 10시 30분에 멈췄다. 짧은 바늘은 왼쪽 위, 긴 바늘은 아래를 향한다.',
  desk:'손전등 아래 쪽지. “빛이 사라지면 길도 사라진다. 바늘 끝 두 곳과 두 바늘이 만나는 축을 가려라.”',
@@ -41,22 +44,97 @@ async function go(a='next',v,n){
  modal.close();render()
 }
 function panel(title){
- modal.replaceChildren();node(modal,'h2',title)
+ modal.replaceChildren()
+ modal.className=''
+ node(modal,'h2',title).id='panel-title'
  if(!modal.open)modal.showModal()
 }
 function closeButton(){button(modal,'닫기',()=>modal.close())}
 function say(name,text,...actions){
+ $('article').hidden=false
+ const portrait=$('#portrait')
+ const character=characters.indexOf(name.split(' · ')[0])
+ portrait.hidden=character<0
+ portrait.style.backgroundPositionX=character*100/3+'%'
  $('#who').textContent=name;$('#line').textContent=text
  $('nav').replaceChildren()
  for(const [label,fn] of actions)button($('nav'),label,fn)
 }
 function scene(file,name){
  map.replaceChildren();player=null;targets=[]
+ map.classList.remove('title-map')
  map.style.backgroundImage='url(assets/'+file+'.png)'
  $('#location').textContent=name
 }
 function format(ms){
  return Math.floor(ms/60000)+'분 '+((ms%60000)/1000).toFixed(2)+'초'
+}
+function newGame(){
+ panel('새 게임')
+ modal.className='start-dialog'
+ const form=node(modal,'form','','start-form')
+ const label=node(form,'label','별명')
+ label.htmlFor='nickname'
+ const name=node(form,'input')
+ name.id='nickname'
+ name.placeholder='기록에 표시할 별명'
+ name.maxLength=12
+ const feedback=node(form,'p','','form-feedback')
+ feedback.setAttribute('role','alert')
+ const actions=node(form,'div','','start-actions')
+ const start=node(actions,'button','게임 시작','primary')
+ start.type='submit'
+ button(actions,'닫기',()=>modal.close()).type='button'
+ form.onsubmit=async event=>{
+  event.preventDefault()
+  if(busy)return
+  busy=true
+  start.disabled=true
+  try{await go('new',inputMode(),name.value)}
+  catch(error){feedback.textContent=error.message}
+  finally{busy=false;start.disabled=false}
+ }
+ name.focus()
+}
+async function settings(){
+ panel('설정')
+ const options=node(modal,'div','','settings-grid')
+ const inputLabel=node(options,'label','입력 방식')
+ const input=node(inputLabel,'select')
+ for(const [mode,label] of Object.entries(modes))node(input,'option',label).value=mode
+ input.value=inputMode()
+ input.onchange=()=>localStorage.eclipseInput=input.value
+ const soundLabel=node(options,'label','효과음')
+ const check=node(soundLabel,'input')
+ check.type='checkbox'
+ check.checked=localStorage.mute!=='1'
+ check.onchange=()=>localStorage.mute=check.checked?'0':'1'
+ const section=node(modal,'section','','calibration')
+ node(section,'h3','센서판 보정')
+ const status=node(section,'p')
+ status.setAttribute('aria-live','polite')
+ const buttons=node(section,'div','','calibration-actions')
+ let state
+ const bright=button(buttons,'1. 밝은 상태 측정',()=>measure('calibration-bright'))
+ const dark=button(buttons,'2. 어두운 상태 측정',()=>measure('calibration-dark'))
+ function describe(){
+  dark.disabled=!state?.pending
+  status.textContent=state?.pending?'9칸을 모두 가리고 어두운 상태를 측정하세요.'
+   :state?.ready?'보정값을 저장했습니다. 다시 보정하려면 9칸을 모두 드러내세요.'
+   :'조명을 켜고 9칸을 모두 드러낸 상태에서 측정하세요.'
+ }
+ async function measure(action){
+  try{
+   state=await api(action)
+   describe()
+  }catch(error){status.textContent=error.message}
+ }
+ bright.disabled=true
+ dark.disabled=true
+ closeButton()
+ try{state=await api('calibration');describe()}
+ catch(error){status.textContent=error.message}
+ finally{bright.disabled=false}
 }
 setInterval(()=>$('time').textContent=run?format(run.ms??Date.now()-run.start*1000):'',100)
 async function rank(mode='screen'){
@@ -70,40 +148,41 @@ async function rank(mode='screen'){
 }
 function menu(){
  run=null;scene('yard','마지막 빛')
+ map.classList.add('title-map')
+ $('article').hidden=true
  const cover=node(map,'div','','cover')
  node(cover,'div','','moon');node(cover,'h1','ECLIPSE');node(cover,'small','마지막 빛')
- button(cover,'새 게임',()=>{
-  panel('새 게임')
-  node(modal,'p','이어하기가 새 게임으로 바뀝니다. 메뉴나 보정 화면에서도 시간은 흐릅니다.')
-  const name=node(modal,'input');name.placeholder='기록에 표시할 별명';name.maxLength=12
-  node(modal,'br')
-  for(const [key,label] of Object.entries(modes))button(modal,label,()=>go('new',key,name.value))
-  closeButton()
- })
+ button(cover,'새 게임',newGame)
  button(cover,'이어하기',()=>go('load')).disabled=!localStorage.run
  button(cover,'탈출 기록',()=>rank())
- button(cover,'옵션',()=>{
-  panel('옵션')
-  const label=node(modal,'label','효과음 ')
-  const check=node(label,'input');check.type='checkbox';check.checked=localStorage.mute!=='1'
-  check.onchange=()=>localStorage.mute=check.checked?'0':'1'
-  closeButton()
- })
- say('전 부대원에게 알린다','소등 후에는 혼자 이동하지 말 것. 익숙한 목소리가 들려도 먼저 발밑을 확인할 것.')
+ button(cover,'설정',settings)
 }
 $('#home').onclick=()=>{if(!busy)menu()}
 function at(n,x,y){n.style.left=x+'%';n.style.top=y+'%'}
 function walk(x,y){
- pos=[Math.max(bounds[0],Math.min(x,bounds[1])),Math.max(bounds[2],Math.min(y,bounds[3]))]
+ const next=[Math.max(bounds[0],Math.min(x,bounds[1])),Math.max(bounds[2],Math.min(y,bounds[3]))]
+ if(pos&&next[0]!==pos[0])face(player,next[0]<pos[0]?'left':'right')
+ else if(pos&&next[1]!==pos[1])face(player,next[1]<pos[1]?'up':'down')
+ pos=next
  at(player,...pos)
+}
+function face(sprite,direction){
+ sprite.style.backgroundPositionY=directions[direction]*100/3+'%'
+}
+function characterSprite(name,x,y,direction='down'){
+ const sprite=node(map,'div','','sprite')
+ sprite.setAttribute('role','img')
+ sprite.setAttribute('aria-label',name)
+ sprite.style.backgroundPositionX=characters.indexOf(name)*100/3+'%'
+ face(sprite,direction)
+ at(sprite,x,y)
+ return sprite
 }
 function soldier(x,y,limits){
  bounds=limits
- player=node(map,'canvas','','hero');player.width=15;player.height=22
- const ctx=player.getContext('2d')
- const palette=['transparent','#18161a','#393034','#594649','#bb8664','#454536','#777057','#2b3028','#efba7a']
- const sprite=['000011111','0001223221','00123222221','00122222221','00111211111','0001444441','000014441','0001577751','00156565651','015755575551','01576565775111','01715777514418','01415565511111','0011777771','0001561551','0001751651','0001551751','0001771771','0001221221','00011111111']
- sprite.forEach((row,j)=>[...row].forEach((c,i)=>{ctx.fillStyle=palette[c];ctx.fillRect(i,j,1,1)}))
+ player=characterSprite('주인공',x,y)
+ player.classList.add('hero')
+ pos=null
  walk(x,y)
 }
 function mark(x,y,label,fn,tx=x){
@@ -137,9 +216,6 @@ function puzzle(){
  }
  paint(bits)
  if(sensor){
-  for(const [key,label] of [['bright','① 모두 열고 측정'],['dark','② 모두 가리고 측정']]){
-   button(modal,label,async()=>{run=await api(key);puzzle()}).disabled=key==='dark'&&!run.bright
-  }
   if(run.threshold){
    async function poll(){
     if(!modal.open||!grid.isConnected)return
@@ -148,7 +224,7 @@ function puzzle(){
     setTimeout(poll,350)
    }
    poll()
-  }else status.textContent+=run.bright?' 이제 모두 가려 주세요.':' 먼저 두 번 측정하세요.'
+  }else status.textContent='메뉴의 설정에서 센서판을 먼저 보정해 주세요.'
  }
  button(modal,'잠금 해제',async()=>{
   try{await go('unlock',bits.join(''));tone(330)}catch(e){feedback.textContent=e.message;tone(55)}
@@ -157,6 +233,7 @@ function puzzle(){
 }
 function explore(room){
  scene(room?'room':'store',room?'01　생활관 A':'04　물품창고')
+ if(!room)characterSprite(run.partner,43,56,'left')
  soldier(...(room?[41,79,[36,90,62,90]]:[32,78,[21,76,56,91]]))
  const clues=room?[[59,14,'벽시계','clock',52],[65,34,'책상','desk',66]]:
  [[20,29,'선반 비추기','left',22],[53,27,'공구 비추기','right',53]]
@@ -182,9 +259,17 @@ function explore(room){
  },room?88:76)
  describe(run.clues.at(-1))
 }
-function shadows(canPick){
+const yardPositions=[[38,76],[58,72],[77,70]]
+function yardScene(){
  scene('yard','05　연병장')
- const nodes=[[38,76],[58,72],[77,70]].map(([x,y],i)=>{
+ yardPositions.forEach(([x,y],i)=>{
+  const sprite=characterSprite(characters[i+1],x,y)
+  sprite.classList.add('yard-sprite')
+ })
+}
+function shadows(canPick){
+ yardScene()
+ const nodes=yardPositions.map(([x,y],i)=>{
   const shadow=node(map,'div','','shadow')
   at(shadow,x-2,y);shadow.style.transform='rotate('+angle+'deg)'
   shadow.style.transitionDelay=i===2?'.38s':'0s'
@@ -247,14 +332,19 @@ function render(){
   if(s==='voice'){say('낯선 목소리','“이쪽이야!” 형체가 사라진 반대편에서 문이 열린다.');mark(13,61,'문으로',()=>go())}
  }else if(s==='dorm'||s==='choose'){
   scene('dorm','03　생활관 B')
+  characterSprite('태성',34,69,'right')
+  characterSprite('민재',53,72,'left')
+  if(s==='choose')characterSprite('도윤',88,64,'left')
   if(s==='dorm')say('태성 · 부상병','민재가 날 여기로 옮겨 줬어. 놈은 사람의 얼굴을 써. 그림자까지 훔쳐 가는 걸 봤어. 연병장 비상등을 켜려면 창고에서 배터리를 가져와야 해.',next('문 쪽을 본다'))
   else say('도윤','“다들 여기 있었네.” 발소리가 멎은 뒤 문턱의 그림자가 잠깐 흔들렸다. 누구와 창고에 갈까?',
    ...['민재','도윤'].map(n=>[n+(n==='민재'?'와':'과')+' 간다',()=>go('partner',n)]))
  }else if(s==='double'){
   scene('store','04　물품창고')
+  characterSprite('도윤',61,67,'left')
+  characterSprite('주인공',42,77,'right')
   say('도윤','“그런데 너는 아직 네 그림자를 확인하지 않았네.” 손전등이 바닥에 떨어진다.',next('발밑을 본다'))
  }else if(s==='yard'){
-  scene('yard','05　연병장')
+  yardScene()
   say('민재','배터리를 가져왔어. ……잠깐, 여기 있는 사람들 중 하나가 이상해.',next('배터리 연결'))
  }else shadows(s==='accuse')
 }

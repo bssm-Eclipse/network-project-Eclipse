@@ -14,7 +14,7 @@ async function test(){
  }
  for(const end of ['TRUE','BAD','HIDDEN']){
   await p.goto('http://127.0.0.1:8766')
-  await click('새 게임','화면 입력','다음 날','눈을 뜬다','벽시계')
+  await click('새 게임','게임 시작','다음 날','눈을 뜬다','벽시계')
   await p.reload()
   await click('이어하기','책상','출입문','잠금 해제')
   await p.getByText(/잠금이 풀리지/).waitFor()

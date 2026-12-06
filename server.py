@@ -42,7 +42,7 @@ def read_board():
 
 def board_mask(run):
     if 'threshold' not in run:
-        raise ValueError('밝음과 어두움을 먼저 측정하세요.')
+        raise ValueError('메뉴의 설정에서 센서판을 먼저 보정해 주세요.')
     return ''.join('1' if v < t else '0'
                    for v, t in zip(read_board(), run['threshold']))
 
@@ -69,35 +69,57 @@ def advance(r, a, value):
         if value != PATTERNS[s]:
             raise ValueError('잠금이 풀리지 않았어요. 두 단서를 겹쳐 보세요.')
         r['scene'] = 'hall' if s == 'room' else ('double' if r['partner'] == '도윤' else 'yard')
-    elif s in PATTERNS and r['mode'] == 'sensor' and a == 'bright':
-        r['bright'] = read_board()
-        r.pop('threshold', None)
-    elif s in PATTERNS and r['mode'] == 'sensor' and a == 'dark' and 'bright' in r:
-        pairs = list(zip(r['bright'], read_board()))
-        weak = [str(i+1) for i,(b,d) in enumerate(pairs) if b-d < 40]
-        if weak:
-            raise ValueError('밝기 차이 부족 · ' + ', '.join(weak) + '번 센서 확인')
-        r['threshold'] = [(b+d)/2 for b,d in pairs]
     else:
         raise ValueError('현재 장면에서 사용할 수 없는 입력입니다.')
 
 
+def calibration(db, action):
+    row = db.execute("SELECT data FROM station WHERE key='calibration'").fetchone()
+    settings = json.loads(row[0]) if row else {}
+    if action == 'calibration-bright':
+        settings['bright'] = read_board()
+    elif action == 'calibration-dark':
+        if 'bright' not in settings:
+            raise ValueError('밝은 상태를 먼저 측정해 주세요.')
+        pairs = list(zip(settings['bright'], read_board()))
+        weak = [str(i+1) for i,(b,d) in enumerate(pairs) if b-d < 40]
+        if weak:
+            raise ValueError('밝기 차이 부족 · ' + ', '.join(weak) + '번 센서 확인')
+        settings['threshold'] = [(b+d)/2 for b,d in pairs]
+        del settings['bright']
+    if action != 'calibration':
+        db.execute('INSERT OR REPLACE INTO station VALUES (?,?)',
+                   ('calibration', json.dumps(settings)))
+    return settings
+
+
 def api(db, p):
     a, v = p.get('action'), p.get('value')
+    if a in ('calibration', 'calibration-bright', 'calibration-dark'):
+        settings = calibration(db, a)
+        return {'ready': 'threshold' in settings, 'pending': 'bright' in settings}
     if a == 'rank':
         return db.execute('SELECT name,ms FROM scores WHERE mode=? ORDER BY ms,rowid LIMIT 10',(v,)).fetchall()
     if a == 'new':
         if v not in ('screen','sensor'):
             raise ValueError('입력 모드를 선택하세요.')
-        if v == 'sensor':
-            read_board()
         r = dict(id=secrets.token_hex(16), mode=v, name=str(p.get('name','')).strip()[:12] or '무명',
                  scene='news', start=time.time(), clues=[], rev=0)
+        if v == 'sensor':
+            settings = calibration(db, 'calibration')
+            if 'threshold' not in settings:
+                raise ValueError('메뉴의 설정에서 센서판을 먼저 보정해 주세요.')
+            read_board()
+            r['threshold'] = settings['threshold']
     else:
         row = db.execute('SELECT data FROM runs WHERE id=?',(p.get('id'),)).fetchone()
         if not row:
             raise ValueError('저장된 기록이 없습니다.')
         r = json.loads(row[0])
+        if r['mode'] == 'sensor':
+            settings = calibration(db, 'calibration')
+            if 'threshold' in settings:
+                r['threshold'] = settings['threshold']
         if a == 'load':
             return r
         if p.get('rev') != r['rev']:
@@ -116,7 +138,8 @@ def api(db, p):
 
 def init(db):
     db.executescript('CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,data TEXT);'
-                     'CREATE TABLE IF NOT EXISTS scores(id TEXT PRIMARY KEY,name TEXT,mode TEXT,ms INTEGER);')
+                     'CREATE TABLE IF NOT EXISTS scores(id TEXT PRIMARY KEY,name TEXT,mode TEXT,ms INTEGER);'
+                     'CREATE TABLE IF NOT EXISTS station(key TEXT PRIMARY KEY,data TEXT);')
 
 
 class Handler(SimpleHTTPRequestHandler):
