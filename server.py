@@ -11,9 +11,13 @@ from statistics import median
 
 ROOT = Path(__file__).resolve().parent
 DB = ROOT / 'eclipse.sqlite'
-PATTERNS = {'room': '100010010', 'store': '100010001'}
+PATTERNS = {'room': '100010010', 'store': '100010001', 'relay': '011010001'}
+CLUES = {'room': ('clock', 'desk'), 'store': ('left', 'right'),
+         'duty': ('roster', 'radio'), 'relay': ('film', 'mirror')}
+UNLOCKED = {'room': 'hall', 'relay': 'yard'}
 NEXT = {'news': 'eclipse', 'eclipse': 'room', 'hall': 'inspect',
-        'inspect': 'voice', 'voice': 'dorm', 'dorm': 'choose',
+        'inspect': 'voice', 'voice': 'dorm', 'dorm': 'briefing',
+        'briefing': 'duty', 'duty-answered': 'choose',
         'yard': 'compare', 'compare': 'accuse', 'double': 'hidden'}
 ENDS = ('true', 'hidden', 'bad')
 
@@ -51,15 +55,18 @@ def advance(r, a, value):
     s = r['scene']
     if a == 'next' and s in NEXT:
         r['scene'] = NEXT[s]
-    elif a == 'find' and s in PATTERNS and value in (
-            ('clock', 'desk') if s == 'room' else ('left', 'right')):
+    elif a == 'find' and value in CLUES.get(s, ()):
         if value not in r['clues']:
             r['clues'].append(value)
+    elif a == 'radio' and s == 'duty' and set(CLUES[s]) <= set(r['clues']):
+        if value != '271':
+            raise ValueError('호출 순서가 틀렸어요. 근무표의 번호를 녹음 순서대로 입력하세요.')
+        r['scene'] = 'duty-answered'
     elif a == 'partner' and s == 'choose' and value in ('민재', '도윤'):
         r.update(scene='store', partner=value, clues=[])
     elif a == 'pick' and s == 'accuse' and value in ('태성', '민재', '도윤'):
         r['scene'] = 'true' if value == '도윤' else 'bad'
-    elif a == 'unlock' and s in PATTERNS and len(r['clues']) == 2:
+    elif a == 'unlock' and s in PATTERNS and set(CLUES[s]) <= set(r['clues']):
         if r['mode'] == 'sensor':
             value = board_mask(r)
             for _ in range(4):
@@ -68,9 +75,10 @@ def advance(r, a, value):
                     raise ValueError('그림자가 흔들렸어요. 잠시 고정해 주세요.')
         if value != PATTERNS[s]:
             raise ValueError('잠금이 풀리지 않았어요. 두 단서를 겹쳐 보세요.')
-        r['scene'] = 'hall' if s == 'room' else ('double' if r['partner'] == '도윤' else 'yard')
-    else:
-        raise ValueError('현재 장면에서 사용할 수 없는 입력입니다.')
+        r['scene'] = UNLOCKED[s] if s in UNLOCKED else (
+            'double' if r['partner'] == '도윤' else 'relay')
+    if s != r['scene'] and r['scene'] in CLUES:
+        r['clues'] = []
 
 
 def calibration(db, action):

@@ -8,7 +8,11 @@ const hints={
  clock:'시계가 10시 30분에 멈췄다. 짧은 바늘은 왼쪽 위, 긴 바늘은 아래를 향한다.',
  desk:'손전등 아래 쪽지. “빛이 사라지면 길도 사라진다. 바늘 끝 두 곳과 두 바늘이 만나는 축을 가려라.”',
  left:'왼쪽에서 비추니 선반 위 공구의 그림자가 왼쪽 위에서 중앙까지 드리운다.',
- right:'오른쪽에서 비추니 상자의 그림자가 중앙에서 오른쪽 아래까지 이어진다. 뚜껑에는 ‘두 그림자를 겹쳐라’.'
+ right:'오른쪽에서 비추니 상자의 그림자가 중앙에서 오른쪽 아래까지 이어진다. 뚜껑에는 ‘두 그림자를 겹쳐라’.',
+ roster:'오늘의 호출 번호. 정문 1 / 생활관 2 / 연병장 7.',
+ radio:'“…생활관에서 먼저… 다음은 연병장… 정문은 마지막이다. 그 순서로 호출하면 받겠다.”',
+ film:'정비 필름. 어두운 칸은 윗줄 왼쪽과 가운데, 가운데 줄 가운데, 아랫줄 왼쪽이다.',
+ mirror:'장치 덮개의 메모. “잠금장치는 거울에 비친 필름을 읽는다. 위아래는 그대로 두고 좌우를 바꿀 것.”'
 }
 function node(parent, tag, text='', cls=''){
  const n=document.createElement(tag)
@@ -44,6 +48,7 @@ async function go(a='next',v,n){
  modal.close();render()
 }
 function panel(title){
+ keys.clear()
  modal.replaceChildren()
  modal.className=''
  node(modal,'h2',title).id='panel-title'
@@ -61,6 +66,10 @@ function say(name,text,...actions){
  for(const [label,fn] of actions)button($('nav'),label,fn)
 }
 function scene(file,name){
+ keys.clear()
+ destination=null
+ delete map.dataset.moving
+ map.dataset.scene=file
  map.replaceChildren();player=null;targets=[]
  map.classList.remove('title-map')
  map.style.backgroundImage='url(assets/'+file+'.png)'
@@ -159,50 +168,130 @@ function menu(){
 }
 $('#home').onclick=()=>{if(!busy)menu()}
 function at(n,x,y){n.style.left=x+'%';n.style.top=y+'%'}
+const keys=new Set()
+const movement={ArrowLeft:[-1,0],a:[-1,0],ArrowRight:[1,0],d:[1,0],
+ ArrowUp:[0,-1],w:[0,-1],ArrowDown:[0,1],s:[0,1]}
+let destination, lastFrame=0
+function clampPosition(x,y){
+ return [Math.max(bounds[0],Math.min(x,bounds[1])),Math.max(bounds[2],Math.min(y,bounds[3]))]
+}
 function walk(x,y){
- const next=[Math.max(bounds[0],Math.min(x,bounds[1])),Math.max(bounds[2],Math.min(y,bounds[3]))]
- if(pos&&next[0]!==pos[0])face(player,next[0]<pos[0]?'left':'right')
- else if(pos&&next[1]!==pos[1])face(player,next[1]<pos[1]?'up':'down')
- pos=next
+ pos=clampPosition(x,y)
  at(player,...pos)
+ if(player.shadow)at(player.shadow,pos[0],pos[1]-1)
 }
 function face(sprite,direction){
- sprite.style.backgroundPositionY=directions[direction]*100/3+'%'
+ const row=directions[direction]*100/3+'%'
+ sprite.style.setProperty('--sprite-y',row)
+ sprite.shadow?.style.setProperty('--sprite-y',row)
 }
 function characterSprite(name,x,y,direction='down'){
  const sprite=node(map,'div','','sprite')
  sprite.setAttribute('role','img')
  sprite.setAttribute('aria-label',name)
- sprite.style.backgroundPositionX=characters.indexOf(name)*100/3+'%'
+ sprite.style.setProperty('--sprite-x',characters.indexOf(name)*100/3+'%')
  face(sprite,direction)
  at(sprite,x,y)
  return sprite
+}
+function castShadow(sprite){
+ const shadow=node(map,'div','','cast-shadow')
+ shadow.setAttribute('aria-hidden','true')
+ for(const axis of ['x','y'])shadow.style.setProperty('--sprite-'+axis,sprite.style.getPropertyValue('--sprite-'+axis))
+ return shadow
 }
 function soldier(x,y,limits){
  bounds=limits
  player=characterSprite('주인공',x,y)
  player.classList.add('hero')
- pos=null
+ for(const part of ['body','foot-left','foot-right'])node(player,'span','','walk-'+part)
+ if(map.dataset.scene==='hall')player.shadow=castShadow(player)
  walk(x,y)
 }
-function mark(x,y,label,fn,tx=x){
- const ty=bounds[2]
- const b=button(map,label,async()=>{walk(tx,ty);await new Promise(r=>setTimeout(r,160));await fn()})
- b.className='mark';at(b,x,y);targets.push({b,tx,ty})
+function mark(x,y,label,fn,tx=x,ty=bounds[2]){
+ const point=clampPosition(tx,ty)
+ const interact=async()=>{
+  if(busy)return
+  busy=true
+  try{tone();await fn()}catch(error){alert(error.message)}finally{busy=false}
+ }
+ const b=node(map,'button',label)
+ b.onclick=()=>{
+  if(busy)return
+  destination={point,resolve:interact}
+  map.dataset.moving=''
+ }
+ b.className='mark';at(b,x,y);targets.push({b,point})
+ return b
 }
-document.onkeydown=e=>{
- if(modal.open||busy||!player)return
- const dir={ArrowLeft:[-3,0],ArrowRight:[3,0],ArrowUp:[0,-4],ArrowDown:[0,4]}[e.key]
- if(dir){e.preventDefault();document.activeElement.blur();walk(pos[0]+dir[0],pos[1]+dir[1])}
- if(e.key==='Enter'&&document.activeElement===document.body){
-  const dist=t=>Math.hypot(pos[0]-t.tx,pos[1]-t.ty)
-  const near=[...targets].sort((a,b)=>dist(a)-dist(b))[0]
-  if(near&&dist(near)<12)near.b.click()
+function tick(now){
+ const dt=Math.min((now-lastFrame)/1000,.04)
+ lastFrame=now
+ requestAnimationFrame(tick)
+ if(!player||modal.open)return
+ let dx=0,dy=0
+ if(destination){
+  dx=destination.point[0]-pos[0];dy=(destination.point[1]-pos[1])/1.5
+ }else if(!busy){
+  for(const key of keys){
+   dx+=movement[key][0]
+   dy+=movement[key][1]
+  }
+ }
+ const length=Math.hypot(dx,dy), step=40*dt
+ const before=pos
+ if(length){
+  const factor=destination?Math.min(length,step)/length:step/length
+  face(player,Math.abs(dx)>=Math.abs(dy)?(dx<0?'left':'right'):(dy<0?'up':'down'))
+  walk(pos[0]+dx*factor,pos[1]+dy*factor*1.5)
+ }
+ player.classList.toggle('walking',before[0]!==pos[0]||before[1]!==pos[1])
+ if(destination&&length<=step){
+  const {resolve}=destination
+  destination=null
+  delete map.dataset.moving
+  resolve?.()
+ }
+ for(const target of targets){
+  const distance=Math.hypot(pos[0]-target.point[0],(pos[1]-target.point[1])/1.5)
+  target.b.classList.toggle('nearby',distance<8)
  }
 }
+requestAnimationFrame(tick)
+function keyName(event){return event.key.length===1?event.key.toLowerCase():event.key}
+document.addEventListener('keydown',event=>{
+ if(modal.open||busy||!player||event.altKey||event.metaKey||event.ctrlKey)return
+ const key=keyName(event)
+ if(movement[key]){
+  event.preventDefault()
+  destination=null
+  delete map.dataset.moving
+  document.activeElement.blur()
+  keys.add(key)
+ }
+ if(!event.repeat&&(key==='e'||(key==='Enter'&&document.activeElement===document.body))){
+  const nearest=targets.find(target=>target.b.classList.contains('nearby'))
+  if(nearest){event.preventDefault();nearest.b.click()}
+ }
+})
+document.addEventListener('keyup',event=>keys.delete(keyName(event)))
+window.addEventListener('blur',()=>keys.clear())
+map.addEventListener('click',event=>{
+ if(!player||busy||event.target.closest('button'))return
+ const area=map.getBoundingClientRect()
+ const point=clampPosition((event.clientX-area.x)/area.width*100,(event.clientY-area.y)/area.height*100)
+ destination={point}
+ map.dataset.moving=''
+})
 function puzzle(){
  panel('그림자 잠금 · '+modes[run.mode])
  for(const key of run.clues)node(modal,'p',hints[key])
+ if(run.scene==='relay'){
+  const film=node(modal,'div','','filter-film')
+  film.setAttribute('role','img')
+  film.setAttribute('aria-label',hints.film)
+  for(const bit of '110010100')node(film,'span','','film-'+bit)
+ }
  const sensor=run.mode==='sensor'
  const status=node(modal,'strong',sensor?'1번은 왼쪽 뒤, 9번은 오른쪽 앞입니다.':'가릴 칸을 누르세요.')
  const feedback=node(modal,'p');feedback.setAttribute('role','alert'); const grid=node(modal,'div','','grid')
@@ -240,14 +329,18 @@ function explore(room){
  function describe(key){
   say('조사 '+run.clues.length+'/2　·　'+(room?'생활관':run.partner+' 동행'),
    hints[key]||(room?'드르륵…… 문 아래로 검은 것이 지나간다. 다들 어디 간 거야?':'비상등 배터리는 잠긴 상자 안에 있다. 두 방향에서 빛을 비춰 보자.'),
-   ['이동 안내',()=>{panel('탐색');node(modal,'p','방향키로 이동하고 대상 앞에서 Enter를 누르세요. 표시를 클릭하면 바로 이동합니다.');closeButton()}])
+   ['이동 안내',()=>{panel('탐색');node(modal,'p','방향키나 WASD를 누르고 있으면 이동합니다. 대상 가까이서 E 또는 Enter를 누르세요. 바닥이나 표시를 클릭해서 걸어갈 수도 있습니다.');closeButton()}])
  }
  for(const [x,y,label,key,tx] of clues){
   const found=run.clues.includes(key)
   mark(x,y,(found?'✓ ':'')+label,async()=>{
-   if(!found)run=await api('find',key)
-   explore(room);walk(tx,bounds[2]);describe(key)
+   if(!run.clues.includes(key))run=await api('find',key)
+   for(const target of targets){
+    if(target.b.textContent===label)target.b.textContent='✓ '+label
+   }
+   describe(key)
    if(!room){
+    map.querySelector('.beam')?.remove()
     const beam=node(map,'div','','beam')
     beam.style.cssText='pointer-events:none;background:radial-gradient(circle at '+x+'% '+y+'%,#ffdc8e55,transparent 32%)'
    }
@@ -258,6 +351,54 @@ function explore(room){
   else say('잠금장치','주변을 조사해서 두 단서를 먼저 모으세요.')
  },room?88:76)
  describe(run.clues.at(-1))
+}
+const extraRooms={
+ duty:{name:'당직실',message:'태성이 건넨 수신기로는 잡음만 들린다. 근무표와 마지막 녹음에서 응답 순서를 찾자.',
+  clues:[[32,33,'근무표','roster'],[53,31,'녹음 재생','radio']],device:'무전기 호출'},
+ relay:{name:'비상 조명실',message:'예비 배터리를 연결하자 잠금장치에 불이 들어온다. 필름과 덮개를 확인하자.',
+  clues:[[41,35,'정비 필름','film'],[69,30,'덮개 메모','mirror']],device:'조명 잠금'}
+}
+function radioCall(){
+ panel('무전기 호출')
+ for(const key of run.clues)node(modal,'p',hints[key])
+ const label=node(modal,'label','호출 번호 세 자리')
+ label.htmlFor='radio-code'
+ const input=node(modal,'input')
+ input.id='radio-code'
+ input.inputMode='numeric'
+ input.autocomplete='off'
+ input.maxLength=3
+ const feedback=node(modal,'p')
+ feedback.setAttribute('role','alert')
+ button(modal,'송신',async()=>{
+  try{await go('radio',input.value.trim())}
+  catch(error){feedback.textContent=error.message}
+ })
+ input.onkeydown=event=>{if(event.key==='Enter')modal.querySelector('button').click()}
+ closeButton()
+ input.focus()
+}
+function serviceRoom(id){
+ const room=extraRooms[id]
+ scene(id,room.name)
+ soldier(43,79,[14,87,63,89])
+ if(id==='relay')characterSprite('민재',82,71,'left')
+ say('주인공',room.message)
+ for(const [x,y,label,key] of room.clues){
+  const marker=mark(x,y,run.clues.includes(key)?'✓ '+label:label,async()=>{
+   if(!run.clues.includes(key))run=await api('find',key)
+   marker.textContent='✓ '+label
+   say(room.name,hints[key])
+  })
+ }
+ mark(85,51,room.device,()=>{
+  if(run.clues.length<room.clues.length){
+   say(room.name,'두 단서를 먼저 조사하세요.')
+   return
+  }
+  if(id==='duty')radioCall()
+  else puzzle()
+ })
 }
 const yardPositions=[[38,76],[58,72],[77,70]]
 function yardScene(){
@@ -270,8 +411,9 @@ function yardScene(){
 function shadows(canPick){
  yardScene()
  const nodes=yardPositions.map(([x,y],i)=>{
-  const shadow=node(map,'div','','shadow')
-  at(shadow,x-2,y);shadow.style.transform='rotate('+angle+'deg)'
+  const shadow=castShadow(map.querySelectorAll('.yard-sprite')[i])
+  shadow.classList.add('yard-shadow')
+  at(shadow,x,y-1);shadow.style.setProperty('--angle',angle+'deg')
   shadow.style.transitionDelay=i===2?'.38s':'0s'
   return shadow
  })
@@ -283,7 +425,7 @@ function shadows(canPick){
  function controls(){
   const actions=[['빛 방향 바꾸기',async()=>{
    angle*=-1;aim()
-   nodes.forEach(n=>n.style.transform='rotate('+angle+'deg)')
+   nodes.forEach(n=>n.style.setProperty('--angle',angle+'deg'))
    await new Promise(r=>setTimeout(r,680))
    if(!canPick){run=await api('next');canPick=true}
    controls()
@@ -319,23 +461,30 @@ function render(){
   if(s==='news')say('라디오 뉴스','내일 오전 10시 30분경 전국 일부 지역에서 부분일식이 관측될 예정입니다.',next('다음 날'))
   else say('주인공','일식이라더니…… 대낮에 붉은 달이 떠 있다. 월식처럼. 사이렌이 울리고 눈앞이 캄캄해진다.',next('눈을 뜬다'))
  }else if(s==='room'||s==='store')explore(s==='room')
+ else if(s==='duty'||s==='relay')serviceRoom(s)
+ else if(s==='duty-answered'){
+  scene('duty','당직실')
+  say('무전 너머','“정문은 붉은빛이 번지면서 봉쇄됐다. 연병장 비상등을 켜면 옆 통로를 열어 주겠다. 배터리는 창고, 조명 제어는 창고 옆 정비실이다. 이동할 땐 서로 발밑을 봐.”',next('생존자들에게 돌아간다'))
+ }
  else if(['hall','inspect','voice'].includes(s)){
   scene('hall','02　복도')
   if(s!=='voice'){
-   if(s==='inspect')node(map,'div','','beam')
-   const figure=node(map,'img');figure.src='assets/hall-figure.svg'
-   figure.style.cssText='position:absolute;left:79%;top:32%;height:19%'
+   if(s==='inspect')node(map,'div','','hall-light')
+   const stranger=characterSprite('도윤',82,53,'left')
+   stranger.classList.add('hall-stranger')
+   stranger.setAttribute('aria-label','비상등 아래의 인물')
   }
-  soldier(s==='hall'?44:69,55,[10,70,54,56])
-  if(s==='hall'){say('주인공','철컥. 비상등 아래 누가 서 있다.');mark(81,62,'형체 비추기',()=>go(),70)}
-  if(s==='inspect')say('주인공','벽까지 빛이 닿는데…… 저 사람 뒤에는 그림자가 없어.',next('뒤로 물러난다'))
+  soldier(s==='hall'?44:68,54,[9,74,49,56])
+  if(s==='hall'){say('주인공','비상등 아래에 사람이 서 있다. 움직이지 않는다. 가까이 가서 발밑을 비춰 보자.');mark(81,61,'형체 비추기',()=>go(),70,53)}
+  if(s==='inspect')say('주인공','내 그림자는 타일 위에 뻗어 있는데, 저 사람 발밑은 비어 있다. 방금까지 고개를 숙였던 사람이 나를 본다.',next('뒤로 물러난다'))
   if(s==='voice'){say('낯선 목소리','“이쪽이야!” 형체가 사라진 반대편에서 문이 열린다.');mark(13,61,'문으로',()=>go())}
- }else if(s==='dorm'||s==='choose'){
+ }else if(s==='dorm'||s==='briefing'||s==='choose'){
   scene('dorm','03　생활관 B')
   characterSprite('태성',34,69,'right')
   characterSprite('민재',53,72,'left')
   if(s==='choose')characterSprite('도윤',88,64,'left')
-  if(s==='dorm')say('태성 · 부상병','민재가 날 여기로 옮겨 줬어. 놈은 사람의 얼굴을 써. 그림자까지 훔쳐 가는 걸 봤어. 연병장 비상등을 켜려면 창고에서 배터리를 가져와야 해.',next('문 쪽을 본다'))
+  if(s==='dorm')say('태성 · 부상병','사이렌이 멎었을 때 정전이 났어. 손전등으로 복도를 비췄는데, 쓰러진 병사 그림자가 일어나 벽을 타더라. 그 뒤로 그 병사 얼굴을 한 게 나를 불렀어.',next('민재에게 묻는다'))
+  else if(s==='briefing')say('민재','태성을 끌고 여기까지 왔어. 조금 전까지 당직실에서 무전이 들렸는데 호출 번호가 안 맞아. 어디로 나갈 수 있는지 당직실부터 확인해 보자.',next('당직실로 이동'))
   else say('도윤','“다들 여기 있었네.” 발소리가 멎은 뒤 문턱의 그림자가 잠깐 흔들렸다. 누구와 창고에 갈까?',
    ...['민재','도윤'].map(n=>[n+(n==='민재'?'와':'과')+' 간다',()=>go('partner',n)]))
  }else if(s==='double'){
@@ -345,7 +494,7 @@ function render(){
   say('도윤','“그런데 너는 아직 네 그림자를 확인하지 않았네.” 손전등이 바닥에 떨어진다.',next('발밑을 본다'))
  }else if(s==='yard'){
   yardScene()
-  say('민재','배터리를 가져왔어. ……잠깐, 여기 있는 사람들 중 하나가 이상해.',next('배터리 연결'))
+  say('민재','비상등이 켜졌어. 그런데 저기 서 있는 사람 중 한 명은 우리가 알던 사람이 아니야. 발밑을 비춰 봐.',next('손전등 들기'))
  }else shadows(s==='accuse')
 }
 menu()

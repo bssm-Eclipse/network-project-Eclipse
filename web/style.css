@@ -56,3 +56,28 @@ h2{margin:4px 0 14px}
 @media(max-width:600px){.moon{display:none}.cover{gap:3px}.cover button{padding:3px}header b{display:none}article{padding:12px}}
 @media(max-width:420px){.portrait{width:62px}article{gap:10px}}
 @media(max-width:420px){#map.title-map{min-height:248px}}
+.sprite{background-position:var(--sprite-x) var(--sprite-y)}
+.hero{background:none;transition:none}
+.hero span,.cast-shadow{
+ background:url(assets/characters/directions.png) var(--sprite-x) var(--sprite-y)/400% 400%;
+ image-rendering:pixelated
+}
+.hero span{position:absolute;inset:0}
+.walk-body{clip-path:inset(0 0 24% 0)}
+.walk-foot-left{clip-path:inset(74% 49% 0 0)}
+.walk-foot-right{clip-path:inset(74% 0 0 51%)}
+.walking .walk-body{animation:stride-body .28s ease-in-out infinite alternate}
+.walking .walk-foot-left{animation:stride .28s ease-in-out infinite alternate}
+.walking .walk-foot-right{animation:stride .28s ease-in-out infinite alternate-reverse}
+@keyframes stride{from{transform:translate(-4%,0)}to{transform:translate(4%,-6%)}}
+@keyframes stride-body{from{transform:translateY(0)}to{transform:translateY(-2%)}}
+#map[data-scene=hall] .sprite{height:13%}
+.hall-stranger{filter:brightness(.36) saturate(.25)}
+.cast-shadow{position:absolute;height:14%;aspect-ratio:1;filter:brightness(0) blur(.8px);opacity:.7;pointer-events:none;transform-origin:50% 98%;transform:translate(-50%,-98%) rotate(-128deg) scale(.78,.62)}
+.mark.nearby{outline:2px solid #ffc09b}
+@media(prefers-reduced-motion:reduce){.walking span{animation:none}}
+.yard-shadow{height:17%;transform:translate(-50%,-98%) rotate(calc(180deg + var(--angle))) scale(.9,.68);transition:transform .22s}
+.hall-light{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 75% 51%,#fff1ad48,transparent 29%)}
+.filter-film{display:grid;grid-template-columns:repeat(3,17px);gap:2px;width:max-content;padding:4px;background:#a17c66}
+.filter-film span{height:17px;background:#e7bd85}
+.filter-film .film-1{background:#241a1f}
