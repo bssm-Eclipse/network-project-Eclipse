@@ -16,7 +16,7 @@ const hints={
   const [dorm,yard,gate]=run.call||'271'
   return '정문 '+gate+'　/　생활관 '+dorm+'　/　연병장 '+yard
  },
- radio:'생활관, 응답하라. ……그다음 연병장. 정문은 맨 나중에. 송신하고 꼭 손을 떼.',
+ radio:'생활관부터 불러. 그다음 연병장, 마지막이 정문이야. 한 번 보낼 때마다 손 떼고.',
  film:'유리판에 검은 얼룩이 네 군데 있다. 모서리에 화살표가 보인다.',
  mirror:'“화살표는 위로. 거울 속 얼룩을 가릴 것.” 누가 거울을 긁어 놨다.'
 }
@@ -448,7 +448,9 @@ function explore(room){
  [[8,31,'선반 비추기','left',22],[77,29,'공구 비추기','right',73]]
  function describe(key){
   const intro=room?['드르륵…… 문 아래로 검은 것이 지나간다.',speech('주인공','다들 어디 간 거야?')]:
-   [speech(run.partner,'저 상자 안에 비상등 배터리가 있어. 양쪽에서 빛을 비춰 보자.')]
+   [speech(run.partner,run.partner==='민재'
+    ?'비상등 배터리, 저 상자에 있어. 내가 잡고 있을 테니까 양쪽 좀 비춰 줘.'
+    :'양쪽 다 비춰 봐. 비상등 배터리는 저 안에 있어. 문은 내가 닫을게.')]
   tell(key?[hints[key]]:intro,
    ['이동 안내',()=>{panel('탐색');node(modal,'p','방향키나 WASD를 누르고 있으면 이동합니다. 대상 가까이서 E 또는 Enter를 누르세요. 바닥이나 표시를 클릭해서 걸어갈 수도 있습니다.');closeButton()}])
   if(['clock','left','right'].includes(key))evidence($('#line'),key)
@@ -559,7 +561,7 @@ function shadows(){
   nodes.forEach(shadow=>shadow.style.setProperty('--angle',run.beam?(right?'48deg':'-48deg'):'0deg'))
  }
  aim()
- say('태성','왼쪽 1번, 오른쪽 3번. 양쪽에서 한 번씩 비춰 봐. 한 박자 늦는 놈이 있어.')
+ say('태성','잠깐, 불 좀 옮겨 봐. 방금 그림자 하나가 늦게 따라왔어.')
  const controls=node($('nav'),'div','','yard-controls')
  sensorBoard(controls,()=>true)
  const actions=node(controls,'div','','yard-actions')
@@ -568,16 +570,20 @@ function shadows(){
   catch(error){feedback.textContent=error.message;effect('wrong')}
  })
  pick.hidden=run.scene!=='accuse'
- const help=node(controls,'p','지목할 사람의 번호 한 칸만 가려. 빛을 다시 옮겨도 돼.')
+ const help=node(controls,'p')
  yardPositions.forEach(([x,y],i)=>at(node(map,'span',(i+4)+'  '+lineup()[i],'id-tag'),x,y-21))
- help.hidden=pick.hidden
+ function showHelp(){
+  help.textContent=pick.hidden?'왼쪽 1번과 오른쪽 3번을 한 칸씩 가려 양쪽에서 비춰 보세요.'
+   :'지목할 사람의 번호 한 칸만 가리세요. 빛을 다시 옮겨도 됩니다.'
+ }
+ showHelp()
  const feedback=sensorFeedback(controls)
  const aimButton=button(actions,'빛 방향 확인',async()=>{
   try{
    run=await api('aim')
    aim()
    pick.hidden=run.scene!=='accuse'
-   help.hidden=pick.hidden
+   showHelp()
    feedback.textContent=pick.hidden?(run.beam==='right'?'이제 왼쪽 1번을 가려.':'이제 오른쪽 3번을 가려.'):''
    effect('latch')
   }catch(error){feedback.textContent=error.message;effect('wrong')}
@@ -659,14 +665,14 @@ function rollcall(){
   if(missed%2)feeds.classList.add('breach')
   else feeds.classList.add('reboot')
  }
- const warning=missed%2?'문고리가 돌아간다. 한 번 더 틀리면 화면이 섞인다.':
-  missed?'정전으로 채널이 바뀌었다. 다시 발밑을 봐.':'첫 시도에 맞히면 손전등 전지 하나를 더 살릴 수 있어.'
- if(missed)narrate(warning)
- else say('당직병','불빛이 바뀔 때 혼자 늦는 그림자 하나를 찾아 그 번호만 가려. '+warning)
+ if(missed)narrate(missed%2?'문고리가 돌아간다. 한 번 더 틀리면 화면이 섞인다.':
+  '정전으로 채널이 바뀌었다. 다시 발밑을 봐.')
+ else say('당직병','내가 불을 옮길게. 발밑 잘 봐. 그림자가 늦게 움직이는 놈, 그 번호만 가려.')
  const controls=node($('nav'),'div','','yard-controls')
  sensorBoard(controls,()=>true)
  const actions=node(controls,'div','','yard-actions')
  const sweep=button(actions,'다시 비추기',()=>scan())
+ if(!missed)node(controls,'p','한 번에 맞히면 섬광을 한 번 더 쓸 수 있습니다.')
  button(actions,'회선 차단',async()=>{
   try{
    await go('isolate')
@@ -741,8 +747,8 @@ function yardPreparation(){
  const [guardX,guardY]=sprint?[19,69]:[32,52]
  characterSprite('민재',guardX,guardY,'left').classList.add('yard-sprite')
  characterSprite('태성',13,75,'left').classList.add('yard-sprite')
- say('민재',sprint?'등이 켜졌어! 불빛이 버티는 동안 왼쪽 아래 통로로 뛰어!'
-  :'왼쪽 비상등까지 뛰어! 바닥의 검은 손은 돌아가거나 섬광으로 태워. 스페이스로 쏠 수 있어.',[
+ say('민재',sprint?'왼쪽 아래! 문 열렸어, 빨리 와!'
+  :'왼쪽 비상등 보이지? 거기까지 뛰어! 발목 잡히면 손전등 켜고!',[
   sprint?'통로로 달린다':'추격 시작',()=>{
    runChase(stranger,x,y,true)
    chase.light=light
@@ -786,7 +792,7 @@ function reachLamp(){
   encounter.stopped=false
   setChaseProximity(0)
   effect('latch')
-  say('민재','지금이야! 놈이 빛을 피하는 동안 왼쪽 아래 옆 통로로 뛰어!')
+  say('민재','왼쪽 아래! 내가 문 잡고 있을게. 뛰어!')
   sprintControls()
  }).catch(error=>{
   objective(error.message,['다시 시도',yardPreparation])
@@ -881,14 +887,17 @@ function render(){
  else if(s==='duty'||s==='relay')serviceRoom(s)
  else if(s==='duty-answered'){
   scene('duty','당직실')
-  say('무전 너머','정문은 닫혔다. 연병장 비상등을 켜면 옆문을 열어 주지. 잠깐. 점호 영상에 이상한 게 찍혔어. 똑같은 병사가 아홉 명이야.',next('점호 화면을 켠다'))
+  tell([
+   speech('무전 너머','정문은 막혔어. 연병장 비상등 켜지면 이쪽에서 옆문 열어 줄게.'),
+   speech('무전 너머','잠깐, 너희도 점호 화면 좀 봐. 아홉 명이 다 같은 얼굴이야.')
+  ],next('점호 화면을 켠다'))
  }
  else if(s==='rollcall')rollcall()
  else if(s==='rollcall-clear'){
   scene('duty','당직실')
   tell([
-   speech('무전 너머',run.reserve?'예비 전지까지 충전됐다. 섬광은 두 번 쓸 수 있어.':'예비 전지는 나갔어. 섬광은 한 번뿐이다.'),
-   speech('무전 너머','창고에서 배터리를 챙겨서 옆 조명실로 가.'),
+   speech('무전 너머',run.reserve?'예비 전지도 살았네. 섬광 두 번은 쓰겠다.':'예비 전지 나갔다. 섬광 한 번밖에 못 써.'),
+   speech('무전 너머','비상등 배터리는 창고에 있어. 챙겨서 바로 옆 조명실로 가.'),
    '무전이 끊겼다. 꺼진 화면 속 병사만 아직 움직인다.'
   ],next('생존자들에게 돌아간다'))
  }
@@ -917,15 +926,22 @@ function render(){
     if(i===2)shadow.classList.add('restless')
    })
   }
-  if(s==='dorm')say('태성','사이렌이 멎었을 때 정전이 났어. 손전등으로 복도를 비췄는데, 쓰러진 병사 그림자가 일어나 벽을 타더라. 그 뒤로 그 병사 얼굴을 한 게 나를 불렀어.',next('민재에게 묻는다'))
-  else if(s==='briefing')say('민재','태성을 끌고 여기까지 왔어. 조금 전까지 당직실에서 무전이 들렸는데 호출 번호가 안 맞아. 어디로 나갈 수 있는지 당직실부터 확인해 보자.',next('당직실로 이동'))
-  else tell([speech('도윤','같이 가자. 저쪽 문은 내가 열게.'),'도윤이 문턱에 멈춰 섰다. 창고에 누구를 데려갈까?'],
+  if(s==='dorm')tell([
+   speech('태성','아까 사이렌 끊기고 불 나갔잖아. 그때 복도에 한 명 쓰러져 있었거든.'),
+   speech('태성','걘 그대로 누워 있는데 그림자만 벽을 타고 일어났어.'),
+   speech('태성','그러더니 날 불러. 걔 얼굴로.')
+  ],next('민재에게 묻는다'))
+  else if(s==='briefing')tell([
+   speech('민재','태성이가 거기서 꼼짝도 못 하더라. 내가 끌고 왔어.'),
+   speech('민재','이거 네가 좀 받아 봐. 당직실에서 계속 부르는데, 내가 아는 번호로는 안 돼.')
+  ],next('당직실로 이동'))
+  else tell([speech('도윤','나랑 가자. 저번처럼 내가 먼저 열게.'),'도윤이 문턱에 멈춰 섰다. 창고에 누구를 데려갈까?'],
    ...['민재','도윤'].map(n=>[n+(n==='민재'?'와':'과')+' 간다',()=>go('partner',n)]))
  }else if(s==='double'){
   scene('store','04　물품창고')
   characterSprite('도윤',61,67,'left')
   characterSprite('주인공',42,77,'right')
-  tell([speech('도윤','상자는 됐고, 손전등을 바닥에 내려놔. 여기선 네 그림자가 벽까지 닿거든.'),'등 뒤에서 문이 잠긴다.'],[
+  tell([speech('도윤','손전등 좀 내려 봐. 조금만 더. 됐다. 이제 벽에 닿네.'),'등 뒤에서 문이 잠긴다.'],[
    '그림자를 확인한다',()=>{effect('blackout');return go()}
   ])
  }else if(s==='theft'){
@@ -937,7 +953,7 @@ function render(){
   characterSprite('도윤',61,67,'left')
   map.classList.add('blackout')
   tell([
-   speech('도윤','도윤이 문을 열어 줬을 땐 얼굴만 가져왔어. 네 건 발밑까지 빌릴게.'),
+   speech('도윤','도윤이 얼굴만 있으면 될 줄 알았어. 근데 다들 발밑을 보더라.'),
    '손전등이 굴러간다. 내 그림자가 그의 발밑으로 기어간다.'
   ],next('손전등이 꺼진다'))
  }else if(s==='replacement'){
@@ -948,7 +964,7 @@ function render(){
   tell([
    speech('민재','도윤이는?'),
    '내 얼굴을 한 것이 배터리를 내민다.',
-   speech('대역','창고에 남았어. 일단 여기서 나가야겠어.','주인공'),
+   speech('대역','아직 창고에 있어. 우리 먼저 가래.','주인공'),
    '내 목소리다. 민재는 그 발밑의 그림자를 보고 길을 비켜 준다.'
   ],next('문이 닫힌다'))
  }else if(s==='hidden-gate'){
@@ -958,7 +974,7 @@ function render(){
   characterSprite('민재',40,76,'left')
   characterSprite('태성',35,67,'left')
   tell([
-   speech('당직병','출입 기록에 이름만 써. 셋이네.'),
+   speech('당직병','셋 맞지? 여기 이름 적고 가.'),
    '내 이름이 적힌다. 서명을 끝낸 대역이 잠긴 창고 쪽으로 고개를 돌린다. 내 그림자는 그 발에 붙은 채 움직인다.'
   ],next('출입 기록을 덮는다'))
  }else if(s==='yard-reveal'){
@@ -970,7 +986,7 @@ function render(){
   characterSprite('주인공',55,86,x<55?'left':'right').classList.add('yard-sprite')
   map.classList.add('blackout')
   tell([
-   speech('주인공','빛을 옮겼을 때 네 그림자만 늦게 움직였어. 복도에서 나를 쫓던 것도 너였지.'),
+   speech('주인공','도윤아. 네 그림자만 한 박자 늦어. 복도에서 나 쫓아온 거, 너지?'),
    '도윤은 고개를 끄덕인다. 그가 한 발도 떼기 전에 발밑의 그림자부터 우리 쪽으로 뻗는다.'
   ],next('연병장에서 달아난다'))
  }else if(s==='yard-chase'||s==='yard-sprint'){
@@ -980,13 +996,13 @@ function render(){
   const group=[['태성',34,68],['민재',42,76],['주인공',56,72]]
   for(const [name,x,y] of group)castYardShadow(characterSprite(name,x,y,'left'),x,y)
   tell([
-   speech('태성','문 닫았어. 저놈은 불빛 앞에서 멈췄고, 우리 셋은 밖으로 나왔어.'),
+   speech('태성','문 잠갔어. 야, 우리 잠깐만 앉았다 가자. 나 다리가 자꾸 풀려.'),
    '철문 너머에서 도윤의 목소리가 한 번 더 이름을 부른다. 이번엔 아무도 대답하지 않는다.'
   ],next('새벽길을 따라간다'))
  }else if(s==='bad-accusation'){
   yardScene()
   tell([
-   speech(run.accused,'내 발만 보지 말고 빛을 다시 움직여 봐. 내 그림자는 바로 따라왔잖아.'),
+   speech(run.accused,run.accused==='태성'?'나? 야, 한 번만 더 비춰 봐. 내 건 바로 움직였잖아!':'잠깐만. 다시 비춰 봐. 내 그림자, 안 늦었어.'),
    '우리가 서로에게 손전등을 겨눈 사이, 뒤에 있던 도윤은 비상등으로 이어진 전선을 집어 든다.'
   ],[
    '뒤를 돌아본다',()=>{effect('blackout');return go()}
@@ -996,7 +1012,7 @@ function render(){
   map.classList.add('blackout')
   for(const sprite of map.querySelectorAll('.yard-sprite'))sprite.hidden=true
   tell([
-   speech('민재','등이 꺼졌어. 나는 여기 있어. 내 목소리가 또 들려도 그쪽으로 가지 마.'),
+   speech('민재','내 소매 잡아. 어디서 내 목소리 들려도 이거 놓지 마.'),
    '왼쪽 통로에서 똑같은 목소리가 나를 부른다. 문이 닫히는 소리가 난다.'
   ],[
    '무전을 잡는다',()=>{effect('radio');return go()}
@@ -1005,13 +1021,13 @@ function render(){
   scene('duty','당직실 · 마지막 녹음')
   map.classList.add('blackout')
   tell([
-   speech('무전 기록','옆 통로에서 세 명 보인다. 다들 같은 이름을 댄다. 안에서 목소리가 들려도 문 열지 마.'),
+   speech('무전 기록','옆문 앞에 셋 왔는데… 셋 다 이름이 같아. 문 열지 마. 안에서 불러도 열지 마!'),
    '채널이 잠시 비었다. 마지막으로 도윤의 목소리가 들린다.',
    speech('도윤','이제 불 꺼도 돼.')
   ],next('녹음이 끝난다'))
  }else if(s==='yard'){
   yardScene()
-  say('민재','비상등이 켜졌어. 그런데 저기 서 있는 사람 중 한 명은 우리가 알던 사람이 아니야. 발밑을 비춰 봐.',next('손전등 들기'))
+  say('민재','야, 손전등 아직 있지? 우리 셋 발밑 좀 비춰 줘. 아까 점호 때처럼.',next('손전등 들기'))
  }else shadows()
 }
 menu()
