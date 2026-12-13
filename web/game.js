@@ -1,9 +1,10 @@
 import {dialogue, speech} from './dialogue.js'
 import {night} from './night.js'
+import {corridor,hallStart,hallStop,doorX} from './corridor.js'
 import {effect, setChaseProximity, setMood} from './audio.js'
 
 const $=s=>document.querySelector(s), map=$('#map'), modal=$('dialog')
-let run, busy=false, player, targets, pos, bounds
+let run, busy=false, player, targets, pos, bounds, hall
 const modes={screen:'화면 입력',sensor:'센서판'}
 const characters=['주인공','태성','민재','도윤']
 const directions={down:0,left:1,right:2,up:3}
@@ -74,12 +75,14 @@ function scene(file,name){
  keys.clear()
  destination=null
  chase=null
+ hall=null
+ delete map.dataset.hall
  nextStep=0
  delete map.dataset.moving
  map.dataset.scene=file
  document.body.dataset.scene=file
  map.replaceChildren();player=null;targets=[]
- map.classList.remove('title-map','pursuit','caught','blackout','snared')
+ map.classList.remove('title-map','pursuit','caught','blackout','snared','tracking')
  map.style.backgroundImage='url(assets/'+file+'.png)'
  $('#location').textContent=name
 }
@@ -193,6 +196,7 @@ function clampPosition(x,y){
 }
 function walk(x,y){
  pos=clampPosition(x,y)
+ hall?.track(pos[0])
  at(player,...pos)
  map.style.setProperty('--px',pos[0]+'%')
  map.style.setProperty('--py',(pos[1]-12)+'%')
@@ -204,7 +208,7 @@ function face(sprite,direction){
  sprite.shadow?.style.setProperty('--sprite-y',row)
 }
 function characterSprite(name,x,y,direction='down'){
- const sprite=node(map,'div','','sprite')
+ const sprite=node(hall?.world||map,'div','','sprite')
  sprite.setAttribute('role','img')
  sprite.setAttribute('aria-label',name)
  sprite.style.setProperty('--sprite-x',characters.indexOf(name)*100/3+'%')
@@ -213,7 +217,7 @@ function characterSprite(name,x,y,direction='down'){
  return sprite
 }
 function castShadow(sprite){
- const shadow=node(map,'div','','cast-shadow')
+ const shadow=node(hall?.world||map,'div','','cast-shadow')
  shadow.setAttribute('aria-hidden','true')
  for(const axis of ['x','y'])shadow.style.setProperty('--sprite-'+axis,sprite.style.getPropertyValue('--sprite-'+axis))
  return shadow
@@ -273,7 +277,7 @@ function tick(now){
   effect('wake')
   $('#objective').textContent='발목에 감겼다! 스페이스나 섬광을 눌러!'
  }
- const speed=chase?.yard?(tangled?2:14):chase?24:40
+ const speed=chase?.yard?(tangled?2:14):chase?36:40
  const length=Math.hypot(dx,dy), step=speed*dt
  const before=pos
  if(length){
@@ -337,7 +341,9 @@ window.addEventListener('blur',()=>keys.clear())
 map.addEventListener('click',event=>{
  if(!player||player.inactive||busy||chase?.stopped||event.target.closest('button'))return
  const area=map.getBoundingClientRect()
- const point=clampPosition((event.clientX-area.x)/area.width*100,(event.clientY-area.y)/area.height*100)
+ const x=(event.clientX-area.x)/area.width*100+(hall?.offset||0)
+ if(hall&&chase&&x<pos[0]){runToDorm();return}
+ const point=clampPosition(x,(event.clientY-area.y)/area.height*100)
  destination={point}
  map.dataset.moving=''
 })
@@ -615,20 +621,24 @@ function runChase(stranger,x,y,yard){
  setMood('danger')
  effect('wake')
 }
+function runToDorm(){
+ if(!chase||chase.stopped)return
+ destination={point:[hallStop,53]}
+ map.dataset.moving=''
+}
 function chaseScene(){
  scene('hall','02　복도')
- const stranger=characterSprite('도윤',85,53,'left')
+ hall=corridor(map,$('#location'))
+ const stranger=characterSprite('도윤',hallStart+21,53,'left')
  stranger.classList.add('hall-stranger')
  stranger.setAttribute('aria-label','쫓아오는 형체')
- soldier(64,53,[9,74,49,56])
+ soldier(hallStart,53,[hallStop,hallStart+10,49,56])
  player.inactive=true
  setMood('uneasy')
- narrate('저 사람이 나를 향해 고개를 든다. 왼쪽 문까지 달려야 해.',
+ narrate('뒤에서 슬리퍼 끄는 소리가 빨라진다. 왼쪽 복도 끝, 생활관 B에 불이 켜져 있다.',
   ['달린다',()=>{
-   runChase(stranger,85,53,false)
-   const door=node(map,'div','왼쪽 문','escape-door')
-   at(door,9,54)
-   objective('← / A 키를 누르고 있거나 왼쪽 문을 클릭해 달리세요.')
+   runChase(stranger,hallStart+21,53,false)
+   objective('← 또는 A를 계속 누르거나, 왼쪽 바닥을 눌러 달리세요.',['생활관 B로 달리기',runToDorm])
   }])
 }
 function yardGoal(point,label){
@@ -805,9 +815,14 @@ function followChase(dt){
  chase.elapsed+=dt
  const distance=distanceTo(chase.x,chase.y)
  setChaseProximity((33-distance)/27)
- if(!chase.yard&&pos[0]<=11){
-  finishChase('escape-chase')
-  return
+ if(!chase.yard){
+  if(pos[0]<=198&&!chase.crossed){chase.crossed=true;effect('blackout')}
+  if(pos[0]<=92&&!chase.lockers){chase.lockers=true;effect('knock')}
+  if(pos[0]<=50&&!chase.door){chase.door=true;effect('latch')}
+  if(pos[0]<=hallStop){
+   finishChase('escape-chase')
+   return
+  }
  }
  if(chase.yard){
   if(run.scene==='yard-chase'&&distanceTo(...lampPoint)<4){
@@ -824,7 +839,7 @@ function followChase(dt){
   chase.heartbeat=chase.elapsed+.52
  }
  const lit=run.scene==='yard-sprint'
- const delay=chase.yard?(lit?1.12:.72):.48
+ const delay=chase.yard?(lit?1.12:.72):.65
  if(chase.stun>0){
   chase.stun-=dt
   if(chase.stun<=0)chase.stranger.classList.remove('stunned')
@@ -845,7 +860,8 @@ function followChase(dt){
   ])
   return
  }
- const speed=chase.yard?(chase.elapsed>3?22:17):chase.elapsed>2.8?39:30
+ // Close the opening gap without penalizing a late start for the entire run.
+ const speed=chase.yard?(chase.elapsed>3?22:17):36+Math.min(6,Math.max(1,(distance-12)*.25))
  chase.x+=dx/distance*speed*dt
  chase.y+=dy/distance*speed*dt*1.5
  face(chase.stranger,dx<0?'left':'right')
@@ -902,18 +918,30 @@ function render(){
   ],next('생존자들에게 돌아간다'))
  }
  else if(s==='chase')chaseScene()
- else if(['hall','inspect','voice'].includes(s)){
-  scene('hall','02　복도')
-  if(s!=='voice'){
-   if(s==='inspect')node(map,'div','','hall-light')
-   const stranger=characterSprite('도윤',82,53,'left')
-   stranger.classList.add('hall-stranger')
-   stranger.setAttribute('aria-label','비상등 아래의 인물')
+ else if(s==='voice'){
+  if(hall&&chase){
+   chase.stranger.remove()
+   chase=null
+   map.classList.remove('pursuit')
+   bounds=[doorX,50,49,56]
+  }else{
+   scene('hall','02　복도')
+   hall=corridor(map,$('#location'),true)
+   soldier(hallStop,53,[doorX,50,49,56])
   }
+  face(player,'left')
+  tell([speech('낯선 목소리','이쪽이야!'),'문틈에서 누군가 손을 내민다. 발밑에 그림자가 있다.'])
+  mark(doorX,45,'문으로',()=>go(),doorX,53)
+ }
+ else if(s==='hall'||s==='inspect'){
+  scene('hall','02　복도')
+  if(s==='inspect')node(map,'div','','hall-light')
+  const stranger=characterSprite('도윤',82,53,'left')
+  stranger.classList.add('hall-stranger')
+  stranger.setAttribute('aria-label','비상등 아래의 인물')
   soldier(s==='hall'?44:68,54,[9,74,49,56])
   if(s==='hall'){narrate('비상등 아래에 사람이 서 있다. 움직이지 않는다. 가까이 가서 발밑을 비춰 보자.');mark(81,61,'형체 비추기',()=>go(),70,53)}
   if(s==='inspect')narrate('내 그림자는 타일 위에 뻗어 있는데, 저 사람 발밑은 비어 있다. 방금까지 고개를 숙였던 사람이 나를 본다.',next('뒤로 물러난다'))
-  if(s==='voice'){tell([speech('낯선 목소리','이쪽이야!'),'문틈에서 누군가 손을 내민다. 발밑에 그림자가 있다.']);mark(13,61,'문으로',()=>go())}
  }else if(s==='dorm'||s==='briefing'||s==='choose'){
   scene('dorm','03　생활관 B')
   characterSprite('태성',34,69,'right')

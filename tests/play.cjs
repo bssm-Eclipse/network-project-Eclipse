@@ -113,9 +113,25 @@ async function test(){
     await page.getByText(/붙잡혔습니다/).waitFor()
     await click('추격 다시 시도','달린다')
    }
-   await page.keyboard.down('a')
+   const hall=name=>page.locator('#map[data-hall="'+name+'"]')
+   assert(await hall('세면장 앞').isVisible())
+   if(end==='BAD')await button('생활관 B로 달리기').click()
+   else await page.keyboard.down('a')
+   for(const name of ['연결 통로','사물함 앞','생활관 B 앞']){
+    await hall(name).waitFor()
+    assert(await page.locator('.hunter').isVisible())
+   }
    await button('문으로').waitFor()
-   await page.keyboard.up('a')
+   if(end!=='BAD')await page.keyboard.up('a')
+   assert(await hall('생활관 B 앞').isVisible())
+   assert(await page.locator('.hunter').isHidden())
+   const finishX=(await hero.boundingBox()).x
+   if(end==='TRUE'){
+    await page.reload()
+    await click('이어하기')
+    await button('문으로').waitFor()
+    assert.equal((await hero.boundingBox()).x,finishX)
+   }
    await click('문으로','민재에게 묻는다','당직실로 이동','근무표','녹음 재생','무전기 호출')
    cover(state.call[0]==='1'?2:1)
    await click('신호 보내기')
