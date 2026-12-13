@@ -78,6 +78,24 @@ async function test(){
    await page.waitForTimeout(150)
    await page.keyboard.up('d')
    assert((await hero.boundingBox()).x>x,'held key did not move hero')
+   if(end==='TRUE'){
+    await page.locator('.hero.walking').waitFor({state:'hidden'})
+    for(const [code,key,axis,sign] of [
+     ['KeyW','ㅈ','top',-1],['KeyS','ㄴ','top',1],['KeyA','ㅁ','left',-1],['KeyD','Process','left',1]
+    ]){
+     const start=await hero.evaluate((el,axis)=>parseFloat(el.style[axis]),axis)
+     await page.locator('body').dispatchEvent('keydown',{code,key,isComposing:true})
+     await page.waitForFunction(({axis,start,sign})=>{
+      const hero=document.querySelector('.hero')
+      return (parseFloat(hero.style[axis])-start)*sign>1
+     },{axis,start,sign})
+     await page.locator('body').dispatchEvent('keyup',{code,key:'Unidentified'})
+     await page.locator('.hero.walking').waitFor({state:'hidden'})
+     const stop=await hero.getAttribute('style')
+     await page.waitForTimeout(80)
+     assert.equal(await hero.getAttribute('style'),stop,code+' IME key release')
+    }
+   }
    await click('벽시계')
    await page.keyboard.press('Space')
    assert(await page.locator('article').isHidden())

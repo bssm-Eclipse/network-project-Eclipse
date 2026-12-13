@@ -300,7 +300,11 @@ function tick(now){
  if(chase&&!chase.stopped)followChase(dt)
 }
 requestAnimationFrame(tick)
-function keyName(event){return event.key.length===1?event.key.toLowerCase():event.key}
+function keyName(event){
+ // Korean input can report a consonant or "Process" for the same physical key.
+ if(/^Key[WASDE]$/.test(event.code))return event.code.slice(3).toLowerCase()
+ return event.key.length===1?event.key.toLowerCase():event.key
+}
 document.addEventListener('keydown',event=>{
  if(modal.open||busy||event.altKey||event.metaKey||event.ctrlKey)return
  if(talk.open&&!chase&&(event.key==='Enter'||event.code==='Space')&&
