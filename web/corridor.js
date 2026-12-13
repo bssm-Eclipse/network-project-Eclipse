@@ -1,3 +1,5 @@
+import {painter,trackingOffset} from './scenery.js'
+
 // One continuous tracking shot. World units are percentages of a single view.
 // From left to right: dorm B, lockers, glass walkway, then the original sink.
 const wingWidth=200
@@ -31,11 +33,7 @@ export function corridor(map,location,arrived=false){
  world.append(outside,origin,scenery,light,foreground)
  let offset,section
  function track(x){
-  // Ease into both camera stops. Keep space behind the runner for the pursuer.
-  const left=Math.min(wingWidth,Math.max(0,x-52))
-  const edge=Math.min(left,wingWidth-left)
-  const eased=edge<12?edge*edge*(24-edge)/144:edge
-  const next=left<wingWidth/2?eased:wingWidth-eased
+  const next=trackingOffset(x,wingWidth)
   if(next!==offset){
    offset=next
    world.style.transform='translate3d('+(-offset)+'%,0,0)'
@@ -52,39 +50,6 @@ export function corridor(map,location,arrived=false){
  }
  track(arrived?hallStop:hallStart)
  return {world,track,get offset(){return offset}}
-}
-
-// Static scenery is painted once per scene. Only the camera and light layers move.
-function painter(c,seed){
- const random=()=>((seed=seed*16807%2147483647)/2147483647)
- function box(x,y,w,h,color){
-  c.fillStyle=color;c.fillRect(Math.floor(x),Math.floor(y),Math.ceil(w),Math.ceil(h))
- }
- function line(x,y,x2,y2,color,width=1){
-  c.strokeStyle=color;c.lineWidth=width
-  c.beginPath();c.moveTo(x,y);c.lineTo(x2,y2);c.stroke()
- }
- function shade(y,h,...colors){
-  const g=c.createLinearGradient(0,y,0,y+h)
-  colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color))
-  return g
- }
- function glow(x,y,w,h,color){
-  c.save();c.translate(x,y);c.scale(w,h)
-  const g=c.createRadialGradient(0,0,0,0,0,1)
-  g.addColorStop(0,color);g.addColorStop(1,color.slice(0,7)+'00')
-  box(-1,-1,2,2,g);c.restore()
- }
- function grain(amount){
-  const {width,height}=c.canvas
-  const pixels=c.getImageData(0,0,width,height),data=pixels.data
-  for(let i=0;i<data.length;i+=4){
-   const n=(random()-.5)*amount
-   data[i]+=n;data[i+1]+=n;data[i+2]+=n
-  }
-  c.putImageData(pixels,0,0)
- }
- return {random,box,line,shade,glow,grain}
 }
 
 function drawNight(c){

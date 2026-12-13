@@ -70,12 +70,12 @@ h2{margin:4px 0 14px}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);max-width:225px;margin:10px auto}
 .beam{position:absolute;inset:0;background:radial-gradient(ellipse at 82% 43%,#ffe59b50,transparent 25%,#0008)}
 .sprite{background-position:var(--sprite-x) var(--sprite-y)}
-.hero{background:none;transition:none}
-.hero span,.cast-shadow{
+.runner{background:none;transition:none}
+.runner span,.cast-shadow{
  background:url(assets/characters/directions.png) var(--sprite-x) var(--sprite-y)/400% 400%;
  image-rendering:pixelated
 }
-.hero span{position:absolute;inset:0}
+.runner span{position:absolute;inset:0}
 .walk-body{clip-path:inset(0 0 24% 0)}
 .walk-foot-left{clip-path:inset(74% 49% 0 0)}
 .walk-foot-right{clip-path:inset(74% 0 0 51%)}
@@ -103,8 +103,8 @@ h2{margin:4px 0 14px}
 .yard-controls p{margin-bottom:0}
 .yard-actions{display:flex;gap:6px;flex-wrap:wrap}
 #map.tracking{background-color:#0b090d}
-.corridor,.corridor>*{position:absolute;pointer-events:none}
-.corridor{inset:0;will-change:transform}
+:is(.corridor,.parade),:is(.corridor,.parade)>*{position:absolute;pointer-events:none}
+.corridor,.parade{inset:0;will-change:transform}
 .east-wing{left:200%;top:0;width:100%;height:100%;background:url(assets/hall.png) center/100% 100%}
 .west-wing{left:0;top:15.3%;width:200%;height:54%;z-index:0}
 .outside{left:77%;top:16%;width:122%;height:33%}
@@ -124,9 +124,30 @@ h2{margin:4px 0 14px}
 @keyframes steal{to{left:60%;top:66%;opacity:.2}}
 @keyframes pressure{from{opacity:.62}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){.pursuit::after,.stolen-shadow{animation:none}}
-.yard-light{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at var(--lamp-x) var(--lamp-y),#f7c8796b,transparent 21%);opacity:0;transition:opacity .35s ease}
-.yard-light.lit{opacity:1}
-.yard-goal{position:absolute;z-index:3;transform:translate(-45%,-115%);padding:6px 8px;border:1px solid #edab72;background:#291a14;color:#ffe2a8;white-space:nowrap;font-size:clamp(11px,2vw,14px)}
+/* A single continuous run from the barracks to the far side of the fence. */
+.parade>canvas,.barracks,.dawn{top:0;height:100%}
+.parade>canvas{image-rendering:pixelated}
+.barracks,.dawn{width:100%}
+.barracks{left:300%;background:url(assets/yard.png) center/100% 100%;mask-image:linear-gradient(90deg,transparent,#000 23%)}
+.dawn{left:0;mask-repeat:no-repeat;background:url(assets/passage.png) center/100% 100%;mask-image:linear-gradient(90deg,#000 86%,transparent)}
+.verge{left:54%;z-index:2;mask-image:linear-gradient(90deg,transparent,#000 7%,#000 94%,transparent)}
+.opening{left:72.4%;top:35.6%;width:9%;height:28.9%;transform-origin:right;
+ background:linear-gradient(#120f18 30%,#462f33 95%,#916559);
+ clip-path:polygon(0 0,100% 0,100% 100%,0 96%);transition:scale .18s ease-in}
+.opening::after{content:'';position:absolute;inset:0 73% 0 0;border:2px solid #68504a;
+ background:repeating-linear-gradient(45deg,#31262b 0 1px,transparent 1px 5px),#1b171d}
+.opening.shut{scale:0 1}
+.parade .blocked{opacity:0;transition:left .25s ease-out,top .25s ease-out,opacity .15s .22s}
+.beacon{width:66%;height:100%;top:0;transform:translateX(-50%);opacity:.24;
+ background:radial-gradient(ellipse at 50% 19%,#fff3c7 1%,#ffc75aa6 6%,transparent 26%),
+ radial-gradient(ellipse at 50% 69%,#ffa948ab,transparent 56%);transition:opacity .25s}
+.beacon.lit{opacity:1}
+.beacon.lit::after{content:'';position:absolute;inset:19% 0 23%;clip-path:polygon(45% 0,55% 0,96% 100%,4% 100%);background:linear-gradient(#fff1ad6e,transparent)}
+.parade .walking span{animation-duration:.17s}
+.parade .yard-shadow{opacity:.46}
+.yard-goal{position:absolute;z-index:3;bottom:5%;left:3%;padding:7px 12px;border:1px solid #edab72;background:#20151be6;color:#ffe2a8;white-space:nowrap;font-size:clamp(12px,2vw,14px)}
+.yard-goal::before{content:'←';margin-right:.5em}
+@media(prefers-reduced-motion:reduce){.verge{display:none}.beacon,.opening,.parade .blocked{transition:none}}
 /* The parade ground */
 body:has(.title-map) main{width:100vw}
 main:has(.title-map) header{display:none}
