@@ -6,12 +6,17 @@
 <title>ECLIPSE · 마지막 빛</title>
 <link rel="stylesheet" href="style.css">
 <main>
-<header><b>E C L I P S E</b><span id="location"></span><time></time><button id="home">메뉴</button></header>
+<header><b>E C L I P S E</b><span id="location"></span><time></time><button id="replay" hidden>다시 읽기</button><button id="home">메뉴</button></header>
 <section id="map"></section>
-<article hidden>
+<section id="dock">
+<article hidden aria-live="polite" aria-atomic="true">
  <div id="portrait" class="portrait" hidden></div>
- <div class="dialogue"><strong id="who"></strong><p id="line"></p><nav></nav></div>
+ <div class="dialogue"><strong id="who"></strong><div id="line"></div></div>
+ <button id="advance" type="button"></button>
 </article>
+<p id="objective" role="status"></p>
+<nav aria-label="행동"></nav>
+</section>
 </main>
 <dialog aria-labelledby="panel-title"></dialog>
 <script type="module" src="game.js"></script>

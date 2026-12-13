@@ -15,12 +15,21 @@ button:disabled{opacity:.43;cursor:default}
 button:not(:disabled):hover,button:focus-visible{background:#36221e;color:#ffd0a9;border-color:var(--ember)}
 button:focus-visible{outline:2px solid var(--ember);outline-offset:2px}
 p{margin:5px 0 12px;white-space:pre-line}
-article{position:relative;min-height:134px;display:flex;gap:20px;background:linear-gradient(110deg,#1e1c1d,#0d0e11 75%);align-items:flex-start;border-top:1px solid #ba895976;padding:14px 3%}
+main:has(.title-map) #dock{display:none}
+#dock{min-height:146px;display:flex;flex-direction:column;align-items:stretch}
+main:has(.yard-controls) #dock{min-height:245px}
+article{position:relative;min-height:100px;display:flex;gap:18px;background:linear-gradient(110deg,#1e1c1d,#0d0e11 75%);align-items:center;border-top:1px solid #ba895976;padding:10px 3%;cursor:pointer}
+article.narration{background:#101114;border-color:#776c5c65}
 .dialogue{min-width:0;flex:1}
 #who{color:var(--ember);font-size:15px;letter-spacing:.06em}
-#line{font-size:clamp(15px,1.3vw,19px);line-height:1.54;margin:3px 0 7px}
-.portrait{width:100px;aspect-ratio:384/389;flex:none;background:url(assets/characters/portraits.png) 0 0/400% auto;image-rendering:pixelated;mask-image:linear-gradient(#000 70%,transparent)}
-nav{flex-wrap:wrap;gap:8px}
+#line{font-size:clamp(15px,1.3vw,19px);line-height:1.54;margin:3px 0;white-space:pre-line}
+#advance{flex:none;align-self:end;background:none;border:none;color:#e6bb88;font-size:14px;padding:6px}
+#advance::after{content:'';display:inline-block;margin-left:8px;border:4px solid transparent;border-top-color:currentColor;vertical-align:middle}
+#advance:hover{color:white}
+#objective{font-size:15px;color:#e3cfad;padding:12px 3% 4px;margin:0}
+#objective:empty,nav:empty{display:none}
+.portrait{width:78px;aspect-ratio:384/389;flex:none;background:url(assets/characters/portraits.png) 0 0/400% auto;image-rendering:pixelated;mask-image:linear-gradient(#000 70%,transparent)}
+nav{flex-wrap:wrap;gap:14px;padding:5px 3%;background:#0b0c0e}
 nav button{padding:4px 14px 4px 0;color:#efc693;border:0;background:none}
 nav button:before{content:'';display:inline-block;border:5px solid transparent;border-left:7px solid var(--ember);margin-right:.3em}
 nav button:not(:disabled):hover{background:none;color:white;text-shadow:0 0 12px #ff9854}
@@ -193,7 +202,14 @@ main:has(.yard-controls){width:min(100vw,max(580px,calc(150svh - 367px)))}
  header button{padding:3px 10px}
  #location{border:0;padding:0}
  article{padding:12px;gap:10px}
- .portrait{width:62px}
+ .portrait{width:54px}
+ #advance{font-size:12px;padding:7px 2px}
+ #dock{min-height:175px}
+ main:has(.yard-controls) #dock{min-height:320px}
+ header button{font-size:12px;padding:3px 5px}
+ #location{font-size:11px}
+ time{font-size:12px;letter-spacing:0}
+ header{gap:4px}
  .mark{width:min(7vw,32px);height:28px}
  .mark span{font-size:12px;bottom:-14px}
  .night canvas{object-position:68% center}
@@ -229,3 +245,7 @@ main:has(.yard-controls){width:min(100vw,max(580px,calc(150svh - 367px)))}
  .title-map h1{font-size:17vw}
 }
 @media(max-aspect-ratio:4/5){.night canvas{object-position:71% center}}
+@media(max-width:450px){
+ header:has(#replay:not([hidden])) time{display:none}
+ #replay:not([hidden]){margin-left:auto}
+}

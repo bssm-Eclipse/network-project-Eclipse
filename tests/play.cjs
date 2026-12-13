@@ -21,6 +21,10 @@ async function test(){
   const button = name=>page.getByRole('button',{name,exact:true})
   async function click(...names){
    for(const name of names){
+    // A board submission may reveal a new dialogue after the stability check.
+    const advance=button('다음')
+    await advance.or(button(name)).first().waitFor()
+    while(await advance.isVisible())await advance.click()
     const revision=state?.rev
     await button(name).click()
     if(['회선 차단','빛 방향 확인'].includes(name)){
@@ -50,7 +54,23 @@ async function test(){
   for(const end of ['TRUE','BAD','HIDDEN']){
    cover()
    await page.goto(url)
-   await click('새 게임','게임 시작','다음 날','눈을 뜬다')
+   await click('새 게임','게임 시작')
+   if(end==='TRUE'){
+    assert.equal(await page.locator('#who').textContent(),'라디오 뉴스')
+    await page.keyboard.press('Enter')
+    assert.equal(await page.locator('#line').textContent(),'잡음 사이로 내 목소리가 끼어든다.')
+    assert(await page.locator('#who').isHidden())
+    assert(await page.locator('#portrait').isHidden())
+    assert(await button('다음 날').isHidden())
+    await page.locator('#line').click()
+    assert(await page.locator('#portrait').isVisible())
+    assert.equal(await page.locator('#line').textContent(),'도윤아, 그 문 열지 마.')
+    await page.locator('article').waitFor({state:'hidden'})
+    assert(await button('다음 날').isVisible())
+    await click('다시 읽기')
+    assert.equal(await page.locator('#who').textContent(),'라디오 뉴스')
+   }
+   await click('다음 날','눈을 뜬다')
    const hero = page.getByRole('img',{name:'주인공',exact:true})
    const x = (await hero.boundingBox()).x
    await page.keyboard.down('d')
@@ -59,6 +79,10 @@ async function test(){
    await page.keyboard.up('d')
    assert((await hero.boundingBox()).x>x,'held key did not move hero')
    await click('벽시계')
+   await page.keyboard.press('Space')
+   assert(await page.locator('article').isHidden())
+   await click('다시 읽기')
+   assert(await page.locator('#line .dial').isVisible())
    await page.reload()
    await click('이어하기','책상','출입문','잠금 해제')
    await page.getByText(/잠금이 풀리지/).waitFor()
@@ -89,6 +113,9 @@ async function test(){
    }
    await click('점호 화면을 켠다')
    assert.equal(await page.locator('.camera').count(),9)
+   await page.locator('#advance').click()
+   assert(await page.locator('article').isHidden())
+   assert(await page.locator('nav .sensor-grid').isVisible())
    if(end==='BAD'){
     cover(state.late===1?2:1)
     await click('회선 차단')
@@ -97,12 +124,27 @@ async function test(){
    cover(state.late)
    await click('회선 차단')
    assert.equal(state.reserve,end!=='BAD')
-   await click('생존자들에게 돌아간다',
+   await click('생존자들에게 돌아간다')
+   assert.equal(await page.locator('#who').textContent(),'도윤')
+   assert(await button('민재와 간다').isHidden())
+   await page.keyboard.press('Space')
+   assert(await page.locator('#portrait').isHidden())
+   assert(await page.locator('#who').isHidden())
+   await page.locator('#advance').click()
+   assert(await page.locator('article').isHidden())
+   await click(
     end==='HIDDEN'?'도윤과 간다':'민재와 간다','선반 비추기','공구 비추기','배터리 상자')
    cover(1,5,9)
    await click('잠금 해제')
    if(end==='HIDDEN'){
-    await click('그림자를 확인한다','손전등이 꺼진다','문이 닫힌다','출입 기록을 덮는다')
+    await click('그림자를 확인한다','손전등이 꺼진다')
+    assert.equal(await page.locator('#who').textContent(),'민재')
+    await page.keyboard.press('Enter')
+    assert(await page.locator('#who').isHidden())
+    await page.keyboard.press('Enter')
+    assert.equal(await page.locator('#who').textContent(),'대역')
+    assert(await page.locator('#portrait').isVisible())
+    await click('문이 닫힌다','출입 기록을 덮는다')
    }else{
     await click('정비 필름','덮개 메모','조명 잠금')
     const mirrored=state.film.match(/.../g).map(row=>[...row].reverse().join('')).join('')
