@@ -1,4 +1,5 @@
 """Single-player loopback rehearsal. Never uses the Pi or the station database."""
+import argparse
 import json
 import sys
 from http.server import ThreadingHTTPServer
@@ -32,6 +33,8 @@ class Preview(server.Handler):
         script = Path(__file__).with_name('preview.js').read_text()
         body = html.replace('</html>', '<script>' + script + '</script></html>').encode()
         self.send_response(200)
+        if args.yard:
+            body = body.replace('모의 센서  /  연습용'.encode(), '연병장 추격  /  연습용'.encode())
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.end_headers()
         self.wfile.write(body)
@@ -39,7 +42,23 @@ class Preview(server.Handler):
 
 if __name__ == '__main__':
     server.read_board = lambda: [100 if bit == '1' else 800 for bit in mask]
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8769
+    parser = argparse.ArgumentParser()
+    parser.add_argument('port', nargs='?', default=8769, type=int)
+    parser.add_argument('--yard', action='store_true', help='Start each rehearsal at the parade ground chase')
+    args = parser.parse_args()
+    port = args.port
+    if args.yard:
+        # Scoped to this loopback process and its temporary database.
+        game_api = server.api
+
+        def rehearse(db, payload):
+            state = game_api(db, payload)
+            if payload.get('action') == 'new':
+                state.update(scene='yard-chase', reserve=True)
+                db.execute('UPDATE runs SET data=? WHERE id=?', (json.dumps(state), state['id']))
+            return state
+
+        server.api = rehearse
     with TemporaryDirectory() as folder:
         server.DB = Path(folder) / 'preview.sqlite'
         with server.closing(server.sqlite3.connect(server.DB)) as db, db:
