@@ -17,13 +17,13 @@ CLUES = {'room': ('clock', 'desk'), 'store': ('left', 'right'),
 UNLOCKED = {'room': 'hall', 'relay': 'yard'}
 NEXT = {'news': 'eclipse', 'eclipse': 'room', 'hall': 'inspect',
         'inspect': 'chase', 'voice': 'dorm', 'dorm': 'briefing',
-        'briefing': 'duty', 'duty-answered': 'choose',
+        'briefing': 'duty', 'duty-answered': 'rollcall', 'rollcall-clear': 'choose',
         'yard': 'compare', 'double': 'theft', 'theft': 'replacement',
         'replacement': 'hidden-gate', 'hidden-gate': 'hidden',
         'yard-reveal': 'yard-chase', 'true-epilogue': 'true',
         'bad-accusation': 'bad-blackout', 'bad-blackout': 'bad-radio', 'bad-radio': 'bad'}
 ENDS = ('true', 'hidden', 'bad')
-SENSOR_SCENES = {*PATTERNS, 'duty', 'compare', 'accuse'}
+SENSOR_SCENES = {*PATTERNS, 'rollcall', 'duty', 'compare', 'accuse'}
 
 
 def read_board():
@@ -78,7 +78,7 @@ def radio_signal(run, mask):
         return
     digit = str(numbered_cell(mask))
     index = run.get('radio_step', 0)
-    if digit != '271'[index]:
+    if digit != run.get('call', '271')[index]:
         raise ValueError('호출 순서가 틀렸어요. 근무표와 녹음을 대조해 보세요.')
     run['radio_step'] = index + 1
     if run['radio_step'] == 3:
@@ -87,14 +87,32 @@ def radio_signal(run, mask):
         run['radio_release'] = True
 
 
+def lock_pattern(run):
+    if run['scene'] == 'relay' and 'film' in run:
+        film = run['film']
+        return ''.join(film[i:i+3][::-1] for i in (0, 3, 6))
+    return PATTERNS[run['scene']]
+
+
 def advance(r, a, value):
     s = r['scene']
     if a == 'next' and s in NEXT:
         r['scene'] = NEXT[s]
+        if r['scene'] == 'rollcall':
+            r.update(late=secrets.randbelow(9)+1, misses=0)
+    elif a == 'isolate' and s == 'rollcall':
+        if numbered_cell(stable_mask(r)) == r['late']:
+            r.update(scene='rollcall-clear', reserve=r['misses'] == 0)
+        else:
+            r['misses'] += 1
+            if r['misses'] % 2 == 0:
+                # The feed changes on a blackout. Don't repeat the last anomaly.
+                r['late'] = (r['late'] + secrets.randbelow(8)) % 9 + 1
     elif a == 'escape-chase' and s == 'chase':
         r['scene'] = 'voice'
     elif a == 'yard-lamp' and s == 'yard-chase':
         r['scene'] = 'yard-sprint'
+        r['power'] = min(1 + int(r.get('reserve', False)), max(0, value)) if type(value) is int else 0
     elif a == 'escape-yard' and s == 'yard-sprint':
         r['scene'] = 'true-epilogue'
     elif a == 'find' and value in CLUES.get(s, ()):
@@ -109,17 +127,19 @@ def advance(r, a, value):
         if cell not in (1, 3):
             raise ValueError('왼쪽은 1번, 오른쪽은 3번 칸을 가려 주세요.')
         r['beam'] = 'left' if cell == 1 else 'right'
-        if cell == 3:
+        r['directions'] = sorted(set(r.get('directions', [])) | {cell})
+        if len(r['directions']) == 2:
             r['scene'] = 'accuse'
     elif a == 'pick' and s == 'accuse':
         cell = numbered_cell(stable_mask(r))
         if cell not in (4, 5, 6):
             raise ValueError('지목할 사람에 맞춰 4번, 5번, 6번 중 한 칸을 가려 주세요.')
-        r['scene'] = 'yard-reveal' if cell == 6 else 'bad-accusation'
-        if cell != 6:
-            r['accused'] = '태성' if cell == 4 else '민재'
+        name = r.get('lineup', ['태성', '민재', '도윤'])[cell-4]
+        r['scene'] = 'yard-reveal' if name == '도윤' else 'bad-accusation'
+        if name != '도윤':
+            r['accused'] = name
     elif a == 'unlock' and s in PATTERNS and set(CLUES[s]) <= set(r['clues']):
-        if stable_mask(r) != PATTERNS[s]:
+        if stable_mask(r) != lock_pattern(r):
             raise ValueError('잠금이 풀리지 않았어요. 두 단서를 겹쳐 보세요.')
         r['scene'] = UNLOCKED[s] if s in UNLOCKED else (
             'double' if r['partner'] == '도윤' else 'relay')
@@ -166,6 +186,9 @@ def api(db, p):
             raise ValueError('메뉴의 설정에서 센서판을 먼저 보정해 주세요.')
         read_board()
         r['threshold'] = settings['threshold']
+        r['call'] = secrets.choice(('271', '719', '382', '694', '813', '427'))
+        r['film'] = secrets.choice(('110010100', '001110010', '100011001', '010100011'))
+        r['lineup'] = secrets.SystemRandom().sample(['태성', '민재', '도윤'], 3)
     else:
         row = db.execute('SELECT data FROM runs WHERE id=?',(p.get('id'),)).fetchone()
         if not row:

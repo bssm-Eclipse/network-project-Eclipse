@@ -30,6 +30,12 @@ class Sensors(unittest.TestCase):
         read.return_value = '001000000'
         server.advance(run, 'aim', None)
         self.assertEqual(run['beam'], 'right')
+        server.advance(run, 'aim', None)
+        self.assertEqual(run['scene'], 'compare')
+        with self.assertRaises(ValueError):
+            server.advance(run, 'pick', None)
+        read.return_value = '100000000'
+        server.advance(run, 'aim', None)
         self.assertEqual(run['scene'], 'accuse')
         read.return_value = '000100000'
         server.advance(run, 'pick', '도윤')
@@ -90,3 +96,41 @@ class Sensors(unittest.TestCase):
     def test_unstable(self, read):
         with self.assertRaisesRegex(ValueError,'흔들'):
             server.advance(dict(scene='store',mode='sensor',clues=['left','right']),'unlock',None)
+
+
+    @patch('server.stable_mask')
+    def test_rollcall_stays_until_correct_shadow(self, read):
+        run = dict(scene='duty-answered')
+        server.advance(run, 'next', None)
+        target = run['late']
+        with self.assertRaises(ValueError):
+            server.advance(run, 'next', None)
+        read.return_value = '000000000'
+        with self.assertRaises(ValueError):
+            server.advance(run, 'isolate', target)
+        self.assertEqual(run['misses'], 0)
+        read.return_value = '100000000' if target != 1 else '010000000'
+        for _ in range(2):
+            server.advance(run, 'isolate', target)
+        self.assertNotEqual(target, run['late'])
+        read.return_value = '0'*(run['late']-1)+'1'+'0'*(9-run['late'])
+        server.advance(run, 'isolate', None)
+        self.assertFalse(run['reserve'])
+        self.assertEqual(run['scene'], 'rollcall-clear')
+
+    @patch('server.stable_mask', return_value='000000001')
+    def test_reserve_and_checkpoint(self, read):
+        run = dict(scene='rollcall', late=9, misses=0)
+        server.advance(run, 'isolate', None)
+        self.assertTrue(run['reserve'])
+        run['scene']='yard-chase'
+        server.advance(run, 'yard-lamp', 1)
+        self.assertEqual(run['power'], 1)
+
+    @patch('server.stable_mask', return_value='000100000')
+    def test_shuffle_and_mirror(self, read):
+        run = dict(scene='accuse', lineup=['도윤', '태성', '민재'])
+        server.advance(run, 'pick', 6)
+        self.assertEqual(run['scene'], 'yard-reveal')
+        self.assertEqual(server.lock_pattern(dict(scene='relay',film='001110010')), '100011010')
+        self.assertEqual(server.lock_pattern(dict(scene='relay')), '011010001')

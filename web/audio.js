@@ -144,6 +144,17 @@ export function effect(kind){
  if(!context||context.state!=='running'||localStorage.mute==='1')return
  const t=context.currentTime
  switch(kind){
+  case 'knock':
+   for(const delay of [0,.23,.81]){
+    pulse(t+delay,196,64,.21,.17,'triangle')
+    scrape(t+delay,.095,420,.16)
+   }
+   break
+  case 'switch':
+   scrape(t,.095,1800,.12)
+   pulse(t,367,100,.12,.115,'triangle')
+   pulse(t+.74,151,72,.2,.105)
+   break
   case 'step': scrape(t,.11,290,.045);break
   case 'near': pulse(t,74,48,.19,.19);pulse(t+.18,66,41,.18,.145);break
   case 'radio': scrape(t,.48,1650,.13);pulse(t,470,445,.16,.063,'triangle');break

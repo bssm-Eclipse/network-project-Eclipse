@@ -9,12 +9,25 @@ async function test(){
  const browser = await chromium.launch({channel:'chrome'})
  try{
   const page = await browser.newPage()
-  page.setDefaultTimeout(6500)
+  page.setDefaultTimeout(10000)
+  let state
+  page.on('response',async response=>{
+   if(response.url().endsWith('/api')&&response.ok()){
+    const data=await response.json()
+    if(data?.scene)state=data
+   }
+  })
   page.on('pageerror',error=>{throw error})
   const button = name=>page.getByRole('button',{name,exact:true})
   async function click(...names){
    for(const name of names){
+    const revision=state?.rev
     await button(name).click()
+    if(['회선 차단','빛 방향 확인'].includes(name)){
+     const deadline=Date.now()+6000
+     while(state.rev===revision&&Date.now()<deadline)await page.waitForTimeout(30)
+     assert.notEqual(state.rev,revision,name)
+    }
     await page.waitForFunction(()=>!document.querySelector('#map[data-moving]'))
     await page.waitForTimeout(160)
    }
@@ -62,18 +75,28 @@ async function test(){
    await button('문으로').waitFor()
    await page.keyboard.up('a')
    await click('문으로','민재에게 묻는다','당직실로 이동','근무표','녹음 재생','무전기 호출')
-   cover(1)
+   cover(state.call[0]==='1'?2:1)
    await click('신호 보내기')
    await page.getByText(/호출 순서가 틀렸어요/).waitFor()
-   for(const digit of [2,7,1]){
+   for(const digit of [...state.call].map(Number)){
     cover(digit)
     await click('신호 보내기')
-    if(digit===1)break
+    if(digit===Number(state.call[2]))break
     await button('센서 드러내기 확인').waitFor()
     cover()
     await click('센서 드러내기 확인')
     await button('신호 보내기').waitFor()
    }
+   await click('점호 화면을 켠다')
+   assert.equal(await page.locator('.camera').count(),9)
+   if(end==='BAD'){
+    cover(state.late===1?2:1)
+    await click('회선 차단')
+    await page.locator('.breach').waitFor()
+   }
+   cover(state.late)
+   await click('회선 차단')
+   assert.equal(state.reserve,end!=='BAD')
    await click('생존자들에게 돌아간다',
     end==='HIDDEN'?'도윤과 간다':'민재와 간다','선반 비추기','공구 비추기','배터리 상자')
    cover(1,5,9)
@@ -82,18 +105,28 @@ async function test(){
     await click('그림자를 확인한다','손전등이 꺼진다','문이 닫힌다','출입 기록을 덮는다')
    }else{
     await click('정비 필름','덮개 메모','조명 잠금')
-    cover(2,3,5,9)
+    const mirrored=state.film.match(/.../g).map(row=>[...row].reverse().join('')).join('')
+    cover(...[...mirrored].flatMap((bit,i)=>bit==='1'?[i+1]:[]))
     await click('잠금 해제','손전등 들기')
     cover(3)
     await click('빛 방향 확인')
+    await button('가린 칸으로 지목').waitFor({state:'hidden'})
+    cover(1)
+    await click('빛 방향 확인')
     await button('가린 칸으로 지목').waitFor()
-    cover(end==='TRUE'?6:4)
+    await page.waitForTimeout(460)
+    assert.equal(await page.locator('nav .sensor-status').textContent(),'')
+    cover(4+state.lineup.indexOf(end==='TRUE'?'도윤':'태성'))
     await click('가린 칸으로 지목')
     if(end==='TRUE'){
      await click('연병장에서 달아난다','추격 시작')
      await button('연병장 추격 다시 시도').waitFor()
-     await click('연병장 추격 다시 시도','추격 시작','비상등 아래로')
+     await click('연병장 추격 다시 시도','추격 시작')
+     await button('비상등 아래로').click()
+     await page.locator('.snared').waitFor()
+     await page.keyboard.press('Space')
      await button('열린 옆 통로').waitFor()
+     assert.equal(state.power,1)
      await page.reload()
      await click('이어하기','통로로 달린다','열린 옆 통로','새벽길을 따라간다')
     }else{
