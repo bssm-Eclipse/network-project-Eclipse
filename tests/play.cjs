@@ -12,7 +12,7 @@ async function test(){
   page.setDefaultTimeout(10000)
   let state
   page.on('response',async response=>{
-   if(response.url().endsWith('/api')&&response.ok()){
+   if(new URL(response.url()).pathname.startsWith('/api/')&&response.ok()){
     const data=await response.json()
     if(data?.scene)state=data
    }

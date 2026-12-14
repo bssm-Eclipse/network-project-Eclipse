@@ -1,6 +1,7 @@
 """Eclipse — local single-station game server."""
 import argparse
 import json
+import re
 import secrets
 import sqlite3
 import time
@@ -8,6 +9,7 @@ from contextlib import closing
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from statistics import median
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 DB = ROOT / 'eclipse.sqlite'
@@ -222,30 +224,97 @@ def init(db):
                      'CREATE TABLE IF NOT EXISTS station(key TEXT PRIMARY KEY,data TEXT);')
 
 
+API_ROUTES = (
+    ('GET', r'/api/calibration', 'calibration'),
+    ('PUT', r'/api/calibration/bright', 'calibration-bright'),
+    ('PUT', r'/api/calibration/dark', 'calibration-dark'),
+    ('POST', r'/api/runs', 'new'),
+    ('GET', r'/api/runs/(?P<id>[0-9a-f]{32})', 'load'),
+    ('GET', r'/api/runs/(?P<id>[0-9a-f]{32})/sensors', 'sample'),
+    ('POST', r'/api/runs/(?P<id>[0-9a-f]{32})/advance', 'next'),
+    ('POST', r'/api/runs/(?P<id>[0-9a-f]{32})/clues', 'find'),
+    ('POST', r'/api/runs/(?P<id>[0-9a-f]{32})/unlock', 'unlock'),
+    ('POST', r'/api/runs/(?P<id>[0-9a-f]{32})/chase/escape', 'escape-chase'),
+    ('POST', r'/api/runs/(?P<id>[0-9a-f]{32})/radio/signals', 'radio'),
+    ('POST', r'/api/runs/(?P<id>[0-9a-f]{32})/rollcall/isolate', 'isolate'),
+    ('PATCH', r'/api/runs/(?P<id>[0-9a-f]{32})/partner', 'partner'),
+    ('PATCH', r'/api/runs/(?P<id>[0-9a-f]{32})/flashlight', 'aim'),
+    ('POST', r'/api/runs/(?P<id>[0-9a-f]{32})/accusations', 'pick'),
+    ('POST', r'/api/runs/(?P<id>[0-9a-f]{32})/yard/lamp', 'yard-lamp'),
+    ('POST', r'/api/runs/(?P<id>[0-9a-f]{32})/yard/escape', 'escape-yard'),
+    ('GET', r'/api/leaderboard', 'rank'),
+)
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self,*args,**kwargs):
         super().__init__(*args,directory=str(ROOT/'web'),**kwargs)
 
+    def do_GET(self):
+        if urlsplit(self.path).path.startswith('/api/'):
+            self.handle_api()
+        else:
+            super().do_GET()
+
     def do_POST(self):
-        if self.path != '/api' or self.headers.get_content_type() != 'application/json':
-            return self.send_error(400)
+        self.handle_api()
+
+    do_PUT = do_PATCH = do_POST
+
+    def read_payload(self):
+        if self.headers.get_content_type() != 'application/json':
+            raise ValueError('JSON 요청이 필요합니다.')
+        length = int(self.headers.get('Content-Length', '0'))
+        if not 0 < length <= 4096:
+            raise ValueError('잘못된 요청입니다.')
+        payload = json.loads(self.rfile.read(length))
+        if not isinstance(payload, dict):
+            raise ValueError('잘못된 요청입니다.')
+        return payload
+
+    def handle_api(self):
+        url = urlsplit(self.path)
         status = 200
+        allowed = []
         try:
-            length = int(self.headers.get('Content-Length','0'))
-            if not 0 < length <= 4096:
-                raise ValueError('잘못된 요청입니다.')
-            p = json.loads(self.rfile.read(length))
-            if not isinstance(p,dict):
-                raise ValueError('잘못된 요청입니다.')
+            if self.command == 'POST' and url.path == '/api':
+                # Keep existing clients working during the rollout.
+                payload = self.read_payload()
+            else:
+                for method, route, action in API_ROUTES:
+                    match = re.fullmatch(route, url.path)
+                    if match:
+                        allowed.append(method)
+                        if method == self.command:
+                            break
+                else:
+                    self.send_response(405 if allowed else 404)
+                    if allowed:
+                        self.send_header('Allow', ', '.join(allowed))
+                    self.send_header('Content-Type', 'application/json')
+                    self.end_headers()
+                    self.wfile.write(json.dumps('지원하지 않는 메서드입니다.' if allowed else 'API 경로를 찾을 수 없습니다.').encode())
+                    return
+                if method == 'GET':
+                    query = parse_qs(url.query)
+                    payload = {}
+                    if action == 'sample':
+                        payload['rev'] = int(query.get('rev', ['-1'])[0])
+                    if action == 'rank':
+                        payload['value'] = query.get('mode', ['sensor'])[0]
+                else:
+                    payload = self.read_payload()
+                payload.update(match.groupdict(), action=action)
             with closing(sqlite3.connect(DB)) as db, db:
                 db.execute('BEGIN IMMEDIATE')
-                data = api(db,p)
+                data = api(db, payload)
         except (ValueError,TypeError) as e:
             status,data = 400,str(e)
         except sqlite3.Error:
             status,data = 500,'기록을 저장하지 못했습니다.'
         self.send_response(status)
-        self.send_header('Content-Type','application/json')
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Cache-Control', 'no-store')
         self.end_headers()
         self.wfile.write(json.dumps(data).encode())
 

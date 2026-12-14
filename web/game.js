@@ -37,9 +37,38 @@ function button(parent,label,fn){
  }
  return b
 }
+const apiRoutes={
+ 'calibration':['GET','/api/calibration'],
+ 'calibration-bright':['PUT','/api/calibration/bright'],
+ 'calibration-dark':['PUT','/api/calibration/dark'],
+ 'new':['POST','/api/runs'],
+ 'load':['GET','/api/runs/{id}'],
+ 'sample':['GET','/api/runs/{id}/sensors'],
+ 'next':['POST','/api/runs/{id}/advance'],
+ 'find':['POST','/api/runs/{id}/clues'],
+ 'unlock':['POST','/api/runs/{id}/unlock'],
+ 'escape-chase':['POST','/api/runs/{id}/chase/escape'],
+ 'radio':['POST','/api/runs/{id}/radio/signals'],
+ 'isolate':['POST','/api/runs/{id}/rollcall/isolate'],
+ 'partner':['PATCH','/api/runs/{id}/partner'],
+ 'aim':['PATCH','/api/runs/{id}/flashlight'],
+ 'pick':['POST','/api/runs/{id}/accusations'],
+ 'yard-lamp':['POST','/api/runs/{id}/yard/lamp'],
+ 'escape-yard':['POST','/api/runs/{id}/yard/escape'],
+ 'rank':['GET','/api/leaderboard'],
+}
 async function api(action,value,name){
- const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({action,value,name,id:run?.id||localStorage.run,rev:run?.rev})})
+ const [method,route]=apiRoutes[action]
+ let url=route.replace('{id}',encodeURIComponent(run?.id||localStorage.run||''))
+ const options={method}
+ if(method==='GET'){
+  if(action==='sample')url+='?rev='+encodeURIComponent(run.rev)
+  if(action==='rank')url+='?mode='+encodeURIComponent(value)
+ }else{
+  options.headers={'Content-Type':'application/json'}
+  options.body=JSON.stringify({value,name,rev:run?.rev})
+ }
+ const res=await fetch(url,options)
  const data=await res.json()
  if(!res.ok)throw Error(data)
  return data
