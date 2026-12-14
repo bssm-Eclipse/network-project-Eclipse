@@ -43,7 +43,7 @@ class Sensors(unittest.TestCase):
         self.assertEqual(run['accused'], '태성')
 
     @patch('server.stable_mask', return_value='000001000')
-    def test_right_accusation_scores_only_after_yard_escape(self, read):
+    def test_right_accusation_scores_only_at_true_ending(self, read):
         db = sqlite3.connect(':memory:')
         self.addCleanup(db.close)
         server.init(db)
@@ -63,9 +63,30 @@ class Sensors(unittest.TestCase):
         sprint = step(chase, 'yard-lamp')
         epilogue = step(sprint, 'escape-yard')
         self.assertEqual(epilogue['scene'], 'true-epilogue')
-        self.assertEqual(step(epilogue, 'next')['ms'], epilogue['ms'])
+        self.assertFalse(server.api(db, {'action':'rank', 'value':'sensor'}))
+        ending = step(epilogue, 'next')
+        self.assertEqual(ending['scene'], 'true')
+        self.assertEqual(ending['ms'], epilogue['ms'])
         self.assertEqual(server.api(db, {'action':'rank', 'value':'sensor'}),
                          [('시험', epilogue['ms'])])
+
+    def test_other_endings_do_not_score_and_legacy_epilogue_can_finish(self):
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        server.init(db)
+        for scene, expected in [('bad-radio', 'bad'), ('hidden-gate', 'hidden'),
+                                ('true-epilogue', 'true')]:
+            run = dict(id=scene, name=scene, mode='sensor', scene=scene,
+                       rev=0, start=server.time.time())
+            if scene == 'true-epilogue':
+                run['ms'] = 312
+                db.execute('INSERT INTO scores VALUES (?,?,?,?)',
+                           (run['id'], run['name'], run['mode'], run['ms']))
+            db.execute('INSERT INTO runs VALUES (?,?)', (run['id'], server.json.dumps(run)))
+            self.assertEqual(server.api(db, {'id':scene, 'rev':0, 'action':'next'})['scene'],
+                             expected)
+        self.assertEqual(server.api(db, {'action':'rank', 'value':'sensor'}),
+                         [('true-epilogue', 312)])
 
     @patch('server.read_board')
     def test_calibrate_and_unlock(self, read):

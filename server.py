@@ -207,8 +207,10 @@ def api(db, p):
         r['rev'] += 1
         if 'ms' not in r and (r['scene'] in ENDS or r['scene'] == 'true-epilogue'):
             r['ms'] = max(0,round((time.time()-r['start'])*1000))
-            if r['scene']=='true-epilogue' and r['mode']=='sensor':
-                db.execute('INSERT INTO scores VALUES(?,?,?,?)',(r['id'],r['name'],r['mode'],r['ms']))
+        if r['scene'] == 'true' and r['mode'] == 'sensor':
+            # Older runs may already have a score from entering the epilogue.
+            db.execute('INSERT INTO scores VALUES (?,?,?,?) ON CONFLICT(id) DO NOTHING',
+                       (r['id'], r['name'], r['mode'], r['ms']))
     db.execute('INSERT OR REPLACE INTO runs VALUES(?,?)',(r['id'],json.dumps(r)))
     return r
 

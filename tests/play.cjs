@@ -54,7 +54,10 @@ async function test(){
   for(const end of ['TRUE','BAD','HIDDEN']){
    cover()
    await page.goto(url)
-   await click('새 게임','게임 시작')
+   const name={TRUE:'김준호',BAD:'배드 테스트',HIDDEN:'히든 테스트'}[end]
+   await click('새 게임')
+   await page.getByLabel('주인공 이름',{exact:true}).fill(name)
+   await click('게임 시작')
    if(end==='TRUE'){
     assert.equal(await page.locator('#who').textContent(),'라디오 뉴스')
     await page.keyboard.press('Enter')
@@ -64,6 +67,7 @@ async function test(){
     assert(await button('다음 날').isHidden())
     await page.locator('#line').click()
     assert(await page.locator('#portrait').isVisible())
+    assert.equal(await page.locator('#who').textContent(),name+' · 라디오')
     assert.equal(await page.locator('#line').textContent(),'도윤아, 그 문 열지 마.')
     await page.locator('article').waitFor({state:'hidden'})
     assert(await button('다음 날').isVisible())
@@ -71,7 +75,7 @@ async function test(){
     assert.equal(await page.locator('#who').textContent(),'라디오 뉴스')
    }
    await click('다음 날','눈을 뜬다')
-   const hero = page.getByRole('img',{name:'주인공',exact:true})
+   const hero = page.getByRole('img',{name,exact:true})
    const x = (await hero.boundingBox()).x
    await page.keyboard.down('d')
    await page.locator('.hero.walking').waitFor()
@@ -217,7 +221,9 @@ async function test(){
      await section('옆문')
      await section('철문 밖')
      await page.locator('.opening.shut').waitFor({state:'attached'})
+     await page.getByRole('img',{name,exact:true}).waitFor()
      await click('새벽길을 따라간다')
+     assert.match(await page.locator('#map .cover p').textContent(),/^김준호 · /)
     }else{
      await click('뒤를 돌아본다','무전을 잡는다','녹음이 끝난다')
     }
@@ -227,6 +233,7 @@ async function test(){
   }
   await click('탈출 기록')
   assert.equal(await page.locator('li').count(),1,'expected one score on clean database')
+  assert.match(await page.locator('li').textContent(),/^김준호　/)
  }finally{
   await browser.close()
  }

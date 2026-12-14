@@ -8,6 +8,8 @@ const $=s=>document.querySelector(s), map=$('#map'), modal=$('dialog')
 let run, busy=false, player, targets, pos, bounds, camera
 const modes={screen:'화면 입력',sensor:'센서판'}
 const characters=['주인공','태성','민재','도윤']
+const heroName=()=>run?.name||'무명'
+const heroSpeech=(text,suffix='')=>speech(heroName()+suffix,text,'주인공')
 const directions={down:0,left:1,right:2,up:3}
 const hints={
  clock:'초침이 떨리기만 한다. 열 시 반. 복도에서 마지막으로 발소리를 들은 시각이다.',
@@ -96,11 +98,11 @@ function newGame(){
  modal.className='start-dialog'
  const form=node(modal,'form','','start-form')
  node(form,'p','설정에서 센서판을 보정한 뒤 시작하세요.')
- const label=node(form,'label','별명')
+ const label=node(form,'label','주인공 이름')
  label.htmlFor='nickname'
  const name=node(form,'input')
  name.id='nickname'
- name.placeholder='기록에 표시할 별명'
+ name.placeholder='비워 두면 무명'
  name.maxLength=12
  const feedback=node(form,'p','','form-feedback')
  feedback.setAttribute('role','alert')
@@ -213,7 +215,7 @@ function face(sprite,direction){
 function characterSprite(name,x,y,direction='down'){
  const sprite=node(camera?.world||map,'div','','sprite')
  sprite.setAttribute('role','img')
- sprite.setAttribute('aria-label',name)
+ sprite.setAttribute('aria-label',name==='주인공'?heroName():name)
  sprite.style.setProperty('--sprite-x',characters.indexOf(name)*100/3+'%')
  face(sprite,direction)
  at(sprite,x,y)
@@ -465,7 +467,7 @@ function explore(room){
  const clues=room?[[59,14,'벽시계','clock',53],[65,34,'책상','desk',66]]:
  [[8,31,'선반 비추기','left',22],[77,29,'공구 비추기','right',73]]
  function describe(key){
-  const intro=room?['드르륵…… 문 아래로 검은 것이 지나간다.',speech('주인공','다들 어디 간 거야?')]:
+  const intro=room?['드르륵…… 문 아래로 검은 것이 지나간다.',heroSpeech('다들 어디 간 거야?')]:
    [speech(run.partner,run.partner==='민재'
     ?'비상등 배터리, 저 상자에 있어. 내가 잡고 있을 테니까 양쪽 좀 비춰 줘.'
     :'양쪽 다 비춰 봐. 비상등 배터리는 저 안에 있어. 문은 내가 닫을게.')]
@@ -922,7 +924,7 @@ function render(){
   scene(s==='bad'?'yard':'passage','종료')
   const cover=node(map,'div','','cover')
   node(cover,'small',tag);node(cover,'h2',title)
-  if(s==='true')node(cover,'p',run.name+' · '+format(run.ms))
+  if(s==='true')node(cover,'p',heroName()+' · '+format(run.ms))
   narrate(text,['처음 화면',menu],['탈출 기록',()=>rank(run.mode)])
  }else if(s==='news'||s==='eclipse'){
   scene('room','00　붉은 예보')
@@ -933,7 +935,7 @@ function render(){
   if(s==='news')tell([
    speech('라디오 뉴스','내일 오전 10시 30분, 부분일식이 시작됩니다.'),
    '잡음 사이로 내 목소리가 끼어든다.',
-   speech('주인공 · 라디오','도윤아, 그 문 열지 마.','주인공')
+   heroSpeech('도윤아, 그 문 열지 마.',' · 라디오')
   ],next('다음 날'))
   else tell([
    '도윤이 먼저 문을 열었다. 복도에서 점호 소리가 난다.',
@@ -1029,6 +1031,7 @@ function render(){
   scene('dorm','03　생활관 B')
   characterSprite('민재',52,72,'right')
   const copy=characterSprite('주인공',77,68,'left')
+  copy.setAttribute('aria-label','대역')
   at(castShadow(copy),77,67)
   tell([
    speech('민재','도윤이는?'),
@@ -1039,6 +1042,7 @@ function render(){
  }else if(s==='hidden-gate'){
   scene('passage','옆 통로 밖')
   const copy=characterSprite('주인공',53,72,'left')
+  copy.setAttribute('aria-label','대역')
   castYardShadow(copy,53,72)
   characterSprite('민재',40,76,'left')
   characterSprite('태성',35,67,'left')
@@ -1055,7 +1059,7 @@ function render(){
   characterSprite('주인공',55,86,x<55?'left':'right').classList.add('yard-sprite')
   map.classList.add('blackout')
   tell([
-   speech('주인공','도윤아. 네 그림자만 한 박자 늦어. 복도에서 나 쫓아온 거, 너지?'),
+   heroSpeech('도윤아. 네 그림자만 한 박자 늦어. 복도에서 나 쫓아온 거, 너지?'),
    '도윤은 고개를 끄덕인다. 그가 한 발도 떼기 전에 발밑의 그림자부터 우리 쪽으로 뻗는다.'
   ],next('연병장에서 달아난다'))
  }else if(s==='yard-chase'||s==='yard-sprint'){
