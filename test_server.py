@@ -122,6 +122,23 @@ class Sensors(unittest.TestCase):
         self.assertEqual(server.api(db, {'action':'rank', 'value':'sensor'}),
                          [('true-epilogue', 312)])
 
+    @patch('server.read_board', side_effect=AssertionError('unexpected SPI read'))
+    def test_touch_without_board(self, read):
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        server.init(db)
+        run = server.api(db, {'action':'new', 'value':'touch'})
+        for action, value in [('next', None), ('next', None), ('find', 'clock'), ('find', 'desk')]:
+            run = server.api(db, dict(action=action, value=value, id=run['id'], rev=run['rev']))
+        request = dict(action='unlock', id=run['id'], rev=run['rev'])
+        for invalid in [None, '100', '11111111x', '000000000']:
+            with self.assertRaises(ValueError):
+                server.api(db, dict(request, value=invalid))
+        result = server.api(db, dict(request, value='100010010'))
+        self.assertEqual(result['scene'], 'hall')
+        self.assertEqual(result['mode'], 'touch')
+        read.assert_not_called()
+
     @patch('server.read_board')
     def test_calibrate_and_unlock(self, read):
         db = sqlite3.connect(':memory:')

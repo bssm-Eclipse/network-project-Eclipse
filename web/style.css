@@ -330,3 +330,23 @@ main:has(.yard-controls){width:min(100vw,max(580px,calc(150svh - 367px)))}
 .account-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0 0 6px;color:#ddcdb9}
 .account-actions span{font-size:.9rem;overflow-wrap:anywhere}
 .account-actions button{font-size:.9rem;padding:.35em .6em}
+
+button,#map{touch-action:manipulation}
+.start-form select{width:100%;min-height:46px}
+.touch-grid .sensor-cell{margin:0;padding:0;min-width:0;min-height:44px;user-select:none}
+.touch-grid .sensor-cell[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--ember)}
+.yard-controls .touch-grid{width:145px}
+@media(max-width:480px){
+ .yard-controls:has(.touch-grid){grid-template-columns:145px minmax(0,1fr)}
+ .yard-controls:has(.touch-grid) .yard-actions{flex-direction:column}
+ .yard-controls:has(.touch-grid) button{padding:4px;min-height:44px}
+ .yard-controls:has(.touch-grid) p{grid-column:1/-1}
+}
+nav .touch-grid button::before{display:none}
+.touch-grid .sensor-cell[data-covered=false]:hover{background:#f0bf74;color:#513527}
+.touch-grid .sensor-cell[data-covered=true]:hover{background:#07080b;color:#ffa16d}
+@media(pointer:coarse){
+ .mark span{opacity:1;translate:0 0}
+ .mark{width:40px;height:40px}
+ nav button:not(.sensor-cell){min-height:44px}
+}

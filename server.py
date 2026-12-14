@@ -100,6 +100,14 @@ def lock_pattern(run):
     return PATTERNS[run['scene']]
 
 
+def puzzle_mask(run, value):
+    if run.get('mode') != 'touch':
+        return stable_mask(run)
+    if not isinstance(value, str) or not re.fullmatch('[01]{9}', value):
+        raise ValueError('터치판의 9칸을 확인해 주세요.')
+    return value
+
+
 def advance(r, a, value):
     s = r['scene']
     if a == 'next' and s in NEXT:
@@ -107,7 +115,7 @@ def advance(r, a, value):
         if r['scene'] == 'rollcall':
             r.update(late=secrets.randbelow(9)+1, misses=0)
     elif a == 'isolate' and s == 'rollcall':
-        if numbered_cell(stable_mask(r)) == r['late']:
+        if numbered_cell(puzzle_mask(r, value)) == r['late']:
             r.update(scene='rollcall-clear', reserve=r['misses'] == 0)
         else:
             r['misses'] += 1
@@ -125,11 +133,11 @@ def advance(r, a, value):
         if value not in r['clues']:
             r['clues'].append(value)
     elif a == 'radio' and s == 'duty' and set(CLUES[s]) <= set(r['clues']):
-        radio_signal(r, stable_mask(r))
+        radio_signal(r, puzzle_mask(r, value))
     elif a == 'partner' and s == 'choose' and value in ('민재', '도윤'):
         r.update(scene='store', partner=value, clues=[])
     elif a == 'aim' and s in ('compare', 'accuse'):
-        cell = numbered_cell(stable_mask(r))
+        cell = numbered_cell(puzzle_mask(r, value))
         if cell not in (1, 3):
             raise ValueError('왼쪽은 1번, 오른쪽은 3번 칸을 가려 주세요.')
         r['beam'] = 'left' if cell == 1 else 'right'
@@ -137,7 +145,7 @@ def advance(r, a, value):
         if len(r['directions']) == 2:
             r['scene'] = 'accuse'
     elif a == 'pick' and s == 'accuse':
-        cell = numbered_cell(stable_mask(r))
+        cell = numbered_cell(puzzle_mask(r, value))
         if cell not in (4, 5, 6):
             raise ValueError('지목할 사람에 맞춰 4번, 5번, 6번 중 한 칸을 가려 주세요.')
         name = r.get('lineup', ['태성', '민재', '도윤'])[cell-4]
@@ -145,7 +153,7 @@ def advance(r, a, value):
         if name != '도윤':
             r['accused'] = name
     elif a == 'unlock' and s in PATTERNS and set(CLUES[s]) <= set(r['clues']):
-        if stable_mask(r) != lock_pattern(r):
+        if puzzle_mask(r, value) != lock_pattern(r):
             raise ValueError('잠금이 풀리지 않았어요. 두 단서를 겹쳐 보세요.')
         r['scene'] = UNLOCKED[s] if s in UNLOCKED else (
             'double' if r['partner'] == '도윤' else 'relay')
@@ -183,15 +191,16 @@ def api(db, p, account=None):
     if a == 'rank':
         return db.execute('SELECT name,ms FROM scores WHERE mode=? ORDER BY ms,rowid LIMIT 10',(v,)).fetchall()
     if a == 'new':
-        if v not in (None, 'sensor'):
+        if v not in (None, 'sensor', 'touch'):
             raise ValueError('센서판으로 게임을 시작해 주세요.')
-        r = dict(id=secrets.token_hex(16), mode='sensor', name=str(p.get('name','')).strip()[:12] or '무명',
+        r = dict(id=secrets.token_hex(16), mode=v or 'sensor', name=str(p.get('name','')).strip()[:12] or '무명',
                  scene='news', start=time.time(), clues=[], rev=0)
-        settings = calibration(db, 'calibration')
-        if 'threshold' not in settings:
-            raise ValueError('메뉴의 설정에서 센서판을 먼저 보정해 주세요.')
-        read_board()
-        r['threshold'] = settings['threshold']
+        if r['mode'] == 'sensor':
+            settings = calibration(db, 'calibration')
+            if 'threshold' not in settings:
+                raise ValueError('메뉴의 설정에서 센서판을 먼저 보정해 주세요.')
+            read_board()
+            r['threshold'] = settings['threshold']
         if account:
             r['account_id'] = account['username']
             db.execute('UPDATE accounts SET last_run_id=? WHERE username=?',
@@ -206,20 +215,23 @@ def api(db, p, account=None):
         r = json.loads(row[0])
         if r.get('account_id') != (account['username'] if account else None):
             raise ValueError('저장된 기록이 없습니다.')
-        settings = calibration(db, 'calibration')
-        if 'threshold' in settings:
-            r['threshold'] = settings['threshold']
+        if r['mode'] == 'sensor':
+            settings = calibration(db, 'calibration')
+            if 'threshold' in settings:
+                r['threshold'] = settings['threshold']
         if a == 'load':
             return r
         if p.get('rev') != r['rev']:
             raise ValueError('진행 상황이 변경됐어요. 메뉴에서 이어하기를 눌러 주세요.')
         if a == 'sample' and r['scene'] in SENSOR_SCENES:
+            if r['mode'] == 'touch':
+                raise ValueError('터치 게임입니다.')
             return board_mask(r)
         advance(r,a,v)
         r['rev'] += 1
         if 'ms' not in r and (r['scene'] in ENDS or r['scene'] == 'true-epilogue'):
             r['ms'] = max(0,round((time.time()-r['start'])*1000))
-        if r['scene'] == 'true' and r['mode'] == 'sensor':
+        if r['scene'] == 'true' and r['mode'] in ('sensor', 'touch'):
             # Older runs may already have a score from entering the epilogue.
             db.execute('INSERT INTO scores VALUES (?,?,?,?) ON CONFLICT(id) DO NOTHING',
                        (r['id'], r['name'], r['mode'], r['ms']))
@@ -323,6 +335,8 @@ API_ROUTES = (
 
 
 class Handler(SimpleHTTPRequestHandler):
+    touch_only = False
+
     def __init__(self,*args,**kwargs):
         super().__init__(*args,directory=str(ROOT/'web'),**kwargs)
 
@@ -398,7 +412,14 @@ class Handler(SimpleHTTPRequestHandler):
             with closing(sqlite3.connect(DB)) as db, db:
                 db.execute('BEGIN IMMEDIATE')
                 token = self.session_token()
-                if payload.get('action') in ACCOUNT_ACTIONS:
+                action = payload.get('action')
+                if self.touch_only and action == 'session':
+                    data = {'touchOnly': True}
+                elif self.touch_only and (action in ACCOUNT_ACTIONS or action in
+                        ('sample', 'calibration', 'calibration-bright', 'calibration-dark')
+                        or (action == 'new' and payload.get('value') != 'touch')):
+                    raise ValueError('터치 전용 게임입니다.')
+                elif action in ACCOUNT_ACTIONS:
                     data, new_token = account_api(db, payload['action'], payload, token)
                     if payload['action'] == 'register':
                         status = 201
@@ -425,8 +446,13 @@ if __name__ == '__main__':
     from http.server import ThreadingHTTPServer
     parser = argparse.ArgumentParser()
     parser.add_argument('--port',type=int,default=8080)
+    parser.add_argument('--touch-host', help='터치 전용 게스트 서버를 실행할 IP')
     args = parser.parse_args()
+    host = args.touch_host or '127.0.0.1'
+    if args.touch_host:
+        Handler.touch_only = True
+        DB = ROOT / 'touch.sqlite'
     with closing(sqlite3.connect(DB)) as db:
         init(db)
-    print(f'http://127.0.0.1:{args.port}',flush=True)
-    ThreadingHTTPServer(('127.0.0.1',args.port),Handler).serve_forever()
+    print(f'http://{host}:{args.port}',flush=True)
+    ThreadingHTTPServer((host,args.port),Handler).serve_forever()

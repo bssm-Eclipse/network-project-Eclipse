@@ -42,7 +42,9 @@ async function test(){
    renameSync(file+'.next',file)
   }
   await page.goto(url)
-  await click('새 게임','게임 시작')
+  await click('새 게임')
+  await page.getByLabel('입력 방식').selectOption('sensor')
+  await click('게임 시작')
   await page.getByRole('alert').filter({hasText:'보정'}).waitFor()
   await click('닫기','설정')
   cover()
@@ -56,6 +58,7 @@ async function test(){
    await page.goto(url)
    const name={TRUE:'김준호',BAD:'배드 테스트',HIDDEN:'히든 테스트'}[end]
    await click('새 게임')
+   await page.getByLabel('입력 방식').selectOption('sensor')
    await page.getByLabel('주인공 이름',{exact:true}).fill(name)
    await click('게임 시작')
    if(end==='TRUE'){

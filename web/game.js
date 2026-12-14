@@ -8,7 +8,8 @@ const $=s=>document.querySelector(s), map=$('#map'), modal=$('dialog')
 let run, account, busy=false, player, targets, pos, bounds, camera
 const savedRun=()=>account?account.runId:localStorage.run
 const endingKey=id=>account?'ending-'+account.username+'-'+id:'ending-'+id
-const modes={screen:'화면 입력',sensor:'센서판'}
+let touchOnly=false
+const modes={touch:'터치',screen:'화면 입력',sensor:'센서판'}
 const characters=['주인공','태성','민재','도윤']
 const heroName=()=>run?.name||'무명'
 const heroSpeech=(text,suffix='')=>speech(heroName()+suffix,text,'주인공')
@@ -68,6 +69,11 @@ async function api(action,value,name){
   if(action==='rank')url+='?mode='+encodeURIComponent(value)
  }else{
   options.headers={'Content-Type':'application/json'}
+  if(run?.mode==='touch'&&['unlock','radio','isolate','aim','pick'].includes(action)){
+   const board=document.querySelector('dialog[open] .touch-grid, nav .touch-grid')
+   value=Array.from(board.children,cell=>cell.dataset.covered==='true'?'1':'0').join('')
+   if(action==='radio'&&run.radio_release)value='000000000'
+  }
   options.body=JSON.stringify({value,name,rev:run?.rev})
  }
  const res=await fetch(url,options)
@@ -129,7 +135,11 @@ function newGame(){
  panel('새 게임')
  modal.className='start-dialog'
  const form=node(modal,'form','','start-form')
- node(form,'p','설정에서 센서판을 보정한 뒤 시작하세요.')
+ const mode=node(form,'select')
+ mode.setAttribute('aria-label','입력 방식')
+ node(mode,'option','화면 터치').value='touch'
+ if(touchOnly)mode.hidden=true
+ else node(mode,'option','센서판 · 설정에서 보정 후 사용').value='sensor'
  const label=node(form,'label','주인공 이름')
  label.htmlFor='nickname'
  const name=node(form,'input')
@@ -147,11 +157,11 @@ function newGame(){
   if(busy)return
   busy=true
   start.disabled=true
-  try{await go('new','sensor',name.value)}
+  try{await go('new',mode.value,name.value)}
   catch(error){feedback.textContent=error.message}
   finally{busy=false;start.disabled=false}
  }
- name.focus()
+ if(!matchMedia('(pointer: coarse)').matches)name.focus()
 }
 async function settings(){
  panel('설정')
@@ -166,6 +176,7 @@ async function settings(){
    setMood('quiet')
   }
  }
+ if(touchOnly){closeButton();return}
  const section=node(modal,'section','','calibration')
  node(section,'h3','센서판 보정')
  const status=node(section,'p')
@@ -194,10 +205,10 @@ async function settings(){
  finally{bright.disabled=false}
 }
 setInterval(()=>$('time').textContent=run?format(run.ms??Date.now()-run.start*1000):'',100)
-async function rank(mode='sensor'){
+async function rank(mode='touch'){
  const rows=await api('rank',mode)
  panel('탈출 기록 · '+modes[mode])
- for(const [key,label] of Object.entries(modes))button(modal,key==='screen'?'이전 화면 입력 기록':label,()=>rank(key))
+ for(const [key,label] of Object.entries(modes))if(!touchOnly)button(modal,key==='screen'?'이전 화면 입력 기록':label,()=>rank(key))
  const list=node(modal,'ol')
  for(const [name,ms] of rows)node(list,'li',name+'　'+format(ms))
  if(!rows.length)node(modal,'p','아직 탈출한 사람이 없습니다.')
@@ -281,7 +292,8 @@ function menu(){
  button(list,'탈출 기록',()=>rank())
  button(list,'설정',settings)
  const accountActions=node(cover,'div','','account-actions')
- if(account){
+ if(touchOnly)accountActions.hidden=true
+ else if(account){
   node(accountActions,'span',account.username)
   button(accountActions,'로그아웃',async()=>{
    await accountRequest('/api/session','DELETE')
@@ -472,6 +484,28 @@ map.addEventListener('click',event=>{
 function sensorBoard(parent, active=()=>modal.open){
  const grid=node(parent,'div','','grid sensor-grid')
  grid.setAttribute('role','group')
+ if(run.mode==='touch'){
+  grid.classList.add('touch-grid')
+  grid.setAttribute('aria-label','3×3 터치판')
+  const multi=['room','store','relay'].includes(run.scene)
+  function select(cell,covered){
+   cell.dataset.covered=covered
+   cell.setAttribute('aria-pressed',covered)
+  }
+  for(let i=1;i<=9;i++){
+   const cell=node(grid,'button',i,'sensor-cell')
+   cell.type='button'
+   select(cell,false)
+   cell.onclick=()=>{
+    if(busy)return
+    const covered=cell.dataset.covered!=='true'
+    if(!multi)for(const other of grid.children)select(other,false)
+    select(cell,covered)
+    effect('switch')
+   }
+  }
+  return
+ }
  grid.setAttribute('aria-label','3×3 센서 상태')
  const cells=Array.from({length:9},(_,i)=>{
   const cell=node(grid,'span',i+1,'sensor-cell')
@@ -545,13 +579,13 @@ function lockPanel(title){
  }
  node(file,'p',hints[{room:'desk',store:'right',relay:'mirror',duty:'radio'}[id]])
  const device=node(layout,'section','','device')
- node(device,'b','감광판　 /　뒤쪽 ↑')
+ node(device,'b',run.mode==='touch'?'터치판　 /　뒤쪽 ↑':'감광판　 /　뒤쪽 ↑')
  sensorBoard(device)
  return device
 }
 function puzzle(){
  const device=lockPanel({room:'출입문',store:'배터리 상자',relay:'조명 잠금'}[run.scene])
- node(device,'p','가린 칸이 어두워집니다. 확인할 때까지 유지하세요.')
+ node(device,'p',run.mode==='touch'?'눌러서 가리고, 다시 눌러 해제하세요.':'가린 칸이 어두워집니다. 확인할 때까지 유지하세요.')
  const feedback=sensorFeedback(modal)
  button(modal,'잠금 해제',async()=>{
   try{await go('unlock');effect('latch')}
@@ -580,7 +614,7 @@ function explore(room){
     ?'비상등 배터리, 저 상자에 있어. 내가 잡고 있을 테니까 양쪽 좀 비춰 줘.'
     :'양쪽 다 비춰 봐. 비상등 배터리는 저 안에 있어. 문은 내가 닫을게.')]
   tell(key?[hints[key]]:intro,
-   ['이동 안내',()=>{panel('탐색');node(modal,'p','방향키나 WASD를 누르고 있으면 이동합니다. 대상 가까이서 E 또는 Enter를 누르세요. 바닥이나 표시를 클릭해서 걸어갈 수도 있습니다.');closeButton()}])
+   ['이동 안내',()=>{panel('탐색');node(modal,'p',run.mode==='touch'?'바닥을 누르면 이동합니다. 단서나 문을 누르면 걸어가서 조사합니다.':'방향키나 WASD를 누르고 있으면 이동합니다. 대상 가까이서 E 또는 Enter를 누르세요. 바닥이나 표시를 클릭해서 걸어갈 수도 있습니다.');closeButton()}])
   if(['clock','left','right'].includes(key))evidence($('#line'),key)
  }
  for(const [x,y,label,key,tx] of clues){
@@ -619,15 +653,29 @@ function radioCall(){
  const feedback=sensorFeedback(modal)
  const send=button(modal,'신호 보내기',async()=>{
   try{
+   send.disabled=true
    run=await api('radio')
    effect('radio')
    if(run.scene==='duty-answered'){modal.close();render();return}
    feedback.textContent=''
    showSignalStep()
   }catch(error){feedback.textContent=error.message;effect('wrong')}
+  finally{send.disabled=false}
  })
  function showSignalStep(){
   const count=run.radio_step||0
+  if(run.mode==='touch'){
+   for(const cell of device.querySelectorAll('.sensor-cell')){
+    cell.disabled=!!run.radio_release
+    if(!run.radio_release){
+     cell.dataset.covered=false
+     cell.setAttribute('aria-pressed','false')
+    }
+   }
+   instruction.textContent=count+'/3 수신 · '+(run.radio_release?'해제를 눌러 다음 신호를 준비하세요.':'번호 한 칸을 누르세요.')
+   send.textContent=run.radio_release?'해제':'신호 보내기'
+   return
+  }
   instruction.textContent=run.radio_release
    ?count+'/3 수신 · 모든 칸을 드러낸 뒤 확인하세요.'
    :count+'/3 수신 · 다음 호출 번호에 해당하는 센서 한 칸만 가리세요.'
@@ -843,7 +891,7 @@ function sprintControls(){
  const encounter=chase
  encounter.control=button($('nav'),'섬광　× '+encounter.power,flash)
  encounter.control.disabled=!encounter.power
- node($('nav'),'span','Space　/　손전등','shortcut')
+ if(run.mode!=='touch')node($('nav'),'span','Space　/　손전등','shortcut')
 }
 function trap(){
  const snare=node(camera.world,'div','','snare')
@@ -893,7 +941,8 @@ function yardPreparation(){
    chase.power=sprint?(run.power??1):1+Number(!!run.reserve)
    if(!sprint)chase.trap=trap()
    chase.goal=yardGoal(sprint?'열린 옆 통로':'비상등 아래로')
-   objective(sprint?'← 또는 A로 철책을 따라 옆문까지 달리세요.'
+   if(run.mode==='touch')objective(sprint?'왼쪽 바닥을 눌러 옆문까지 달리세요.':'왼쪽 바닥을 눌러 달리세요. 붙잡히면 섬광을 누르세요.')
+   else objective(sprint?'← 또는 A로 철책을 따라 옆문까지 달리세요.'
     :'← 또는 A로 달리세요. 검은 손은 위아래로 피하거나 섬광으로 떼어낼 수 있어요.')
    sprintControls()
   }
@@ -1311,4 +1360,4 @@ function render(){
   say('민재','야, 손전등 아직 있지? 우리 셋 발밑 좀 비춰 줘. 아까 점호 때처럼.',next('손전등 들기'))
  }else shadows()
 }
-accountRequest('/api/session').then(session=>{account=session}).catch(()=>{}).finally(menu)
+accountRequest('/api/session').then(session=>{touchOnly=!!session?.touchOnly;account=touchOnly?null:session}).catch(()=>{}).finally(menu)
