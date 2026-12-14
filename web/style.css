@@ -326,3 +326,7 @@ main:has(.yard-controls){width:min(100vw,max(580px,calc(150svh - 367px)))}
 .finale-true small{color:#ffdb99}
 .finale-hidden small{color:#c8d7be}
 @media(prefers-reduced-motion:reduce){.tuner::after,.gate-feed .sprite{animation:none}.tuner::after{margin-left:62%}}
+
+.account-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0 0 6px;color:#ddcdb9}
+.account-actions span{font-size:.9rem;overflow-wrap:anywhere}
+.account-actions button{font-size:.9rem;padding:.35em .6em}

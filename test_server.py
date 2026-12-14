@@ -1,7 +1,35 @@
 import sqlite3
 import unittest
+from contextlib import closing
 from unittest.mock import patch
 import server
+
+
+class Accounts(unittest.TestCase):
+    @patch('server.read_board', return_value=[800] * 9)
+    def test_account_owns_save_and_session_can_be_revoked(self, read_board):
+        with closing(sqlite3.connect(':memory:')) as db:
+            server.init(db)
+            server.calibration(db, 'calibration-bright')
+            read_board.return_value = [100] * 9
+            server.calibration(db, 'calibration-dark')
+            credentials = {'username': 'Player_1', 'password': 'a-test-password'}
+            account, token = server.account_api(db, 'register', credentials, None)
+            self.assertEqual(account['username'], 'player_1')
+            run = server.api(db, {'action': 'new', 'name': '테스트'}, account)
+            request = {'action': 'load', 'id': run['id']}
+            with self.assertRaisesRegex(ValueError, '저장된 기록'):
+                server.api(db, request)
+            with self.assertRaisesRegex(ValueError, '저장된 기록'):
+                server.api(db, request, {'username': 'another_player'})
+            with self.assertRaises(PermissionError):
+                server.account_api(db, 'login', {**credentials, 'password': 'wrong-password'}, None)
+            server.account_api(db, 'logout', {}, token)
+            self.assertIsNone(server.account_for_session(db, token))
+            account, token = server.account_api(db, 'login', credentials, None)
+            self.assertEqual(account['runId'], run['id'])
+            self.assertEqual(server.api(db, request, account)['scene'], 'news')
+            self.assertIsNone(db.execute('SELECT 1 FROM sessions WHERE token_hash=?', (token,)).fetchone())
 
 
 class Sensors(unittest.TestCase):

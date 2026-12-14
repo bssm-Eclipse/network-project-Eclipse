@@ -1,11 +1,14 @@
 """Eclipse — local single-station game server."""
 import argparse
+import hashlib
+import hmac
 import json
 import re
 import secrets
 import sqlite3
 import time
 from contextlib import closing
+from http.cookies import CookieError, SimpleCookie
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from statistics import median
@@ -172,7 +175,7 @@ def calibration(db, action):
     return settings
 
 
-def api(db, p):
+def api(db, p, account=None):
     a, v = p.get('action'), p.get('value')
     if a in ('calibration', 'calibration-bright', 'calibration-dark'):
         settings = calibration(db, a)
@@ -189,6 +192,10 @@ def api(db, p):
             raise ValueError('메뉴의 설정에서 센서판을 먼저 보정해 주세요.')
         read_board()
         r['threshold'] = settings['threshold']
+        if account:
+            r['account_id'] = account['username']
+            db.execute('UPDATE accounts SET last_run_id=? WHERE username=?',
+                       (r['id'], account['username']))
         r['call'] = secrets.choice(('271', '719', '382', '694', '813', '427'))
         r['film'] = secrets.choice(('110010100', '001110010', '100011001', '010100011'))
         r['lineup'] = secrets.SystemRandom().sample(['태성', '민재', '도윤'], 3)
@@ -197,6 +204,8 @@ def api(db, p):
         if not row:
             raise ValueError('저장된 기록이 없습니다.')
         r = json.loads(row[0])
+        if r.get('account_id') != (account['username'] if account else None):
+            raise ValueError('저장된 기록이 없습니다.')
         settings = calibration(db, 'calibration')
         if 'threshold' in settings:
             r['threshold'] = settings['threshold']
@@ -221,10 +230,77 @@ def api(db, p):
 def init(db):
     db.executescript('CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,data TEXT);'
                      'CREATE TABLE IF NOT EXISTS scores(id TEXT PRIMARY KEY,name TEXT,mode TEXT,ms INTEGER);'
-                     'CREATE TABLE IF NOT EXISTS station(key TEXT PRIMARY KEY,data TEXT);')
+                     'CREATE TABLE IF NOT EXISTS station(key TEXT PRIMARY KEY,data TEXT);'
+                     'CREATE TABLE IF NOT EXISTS accounts('
+                     'username TEXT PRIMARY KEY, salt BLOB NOT NULL, password_hash BLOB NOT NULL, last_run_id TEXT);'
+                     'CREATE TABLE IF NOT EXISTS sessions('
+                     'token_hash TEXT PRIMARY KEY, username TEXT NOT NULL REFERENCES accounts(username),'
+                     'expires_at INTEGER NOT NULL);')
+
+
+SESSION_COOKIE = 'eclipse_session'
+SESSION_TTL = 7 * 24 * 60 * 60
+ACCOUNT_ACTIONS = {'register', 'login', 'session', 'logout'}
+
+
+def password_hash(password, salt):
+    return hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt, 600_000)
+
+
+def session_digest(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def account_for_session(db, token):
+    if not token:
+        return None
+    row = db.execute(
+        'SELECT a.username, a.last_run_id FROM sessions s JOIN accounts a USING(username) '
+        'WHERE s.token_hash=? AND s.expires_at>?',
+        (session_digest(token), int(time.time())),
+    ).fetchone()
+    return {'username': row[0], 'runId': row[1]} if row else None
+
+
+def account_api(db, action, payload, token):
+    if action == 'session':
+        return account_for_session(db, token), None
+    if action == 'logout':
+        if token:
+            db.execute('DELETE FROM sessions WHERE token_hash=?', (session_digest(token),))
+        return None, ''
+    username, password = payload.get('username'), payload.get('password')
+    if not isinstance(username, str) or not re.fullmatch(r'[a-zA-Z0-9_]{3,24}', username):
+        raise ValueError('아이디는 영문, 숫자, 밑줄로 3~24자 입력해 주세요.')
+    if not isinstance(password, str) or not 8 <= len(password) <= 128:
+        raise ValueError('비밀번호는 8~128자로 입력해 주세요.')
+    username = username.lower()
+    if action == 'register':
+        if db.execute('SELECT 1 FROM accounts WHERE username=?', (username,)).fetchone():
+            raise ValueError('이미 사용 중인 아이디입니다.')
+        salt = secrets.token_bytes(16)
+        db.execute('INSERT INTO accounts(username,salt,password_hash) VALUES (?,?,?)',
+                   (username, salt, password_hash(password, salt)))
+    else:
+        row = db.execute('SELECT salt,password_hash FROM accounts WHERE username=?', (username,)).fetchone()
+        salt, expected = row if row else (bytes(16), bytes(32))
+        if not hmac.compare_digest(password_hash(password, salt), expected) or not row:
+            raise PermissionError('아이디 또는 비밀번호가 올바르지 않습니다.')
+    if token:
+        db.execute('DELETE FROM sessions WHERE token_hash=?', (session_digest(token),))
+    now = int(time.time())
+    db.execute('DELETE FROM sessions WHERE expires_at<=?', (now,))
+    token = secrets.token_urlsafe(32)
+    db.execute('INSERT INTO sessions VALUES (?,?,?)', (session_digest(token), username, now + SESSION_TTL))
+    return account_for_session(db, token), token
+
 
 
 API_ROUTES = (
+    ('POST', r'/api/accounts', 'register'),
+    ('POST', r'/api/session', 'login'),
+    ('GET', r'/api/session', 'session'),
+    ('DELETE', r'/api/session', 'logout'),
     ('GET', r'/api/calibration', 'calibration'),
     ('PUT', r'/api/calibration/bright', 'calibration-bright'),
     ('PUT', r'/api/calibration/dark', 'calibration-dark'),
@@ -259,7 +335,16 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         self.handle_api()
 
-    do_PUT = do_PATCH = do_POST
+    do_PUT = do_PATCH = do_DELETE = do_POST
+
+    def session_token(self):
+        cookies = SimpleCookie()
+        try:
+            cookies.load(self.headers.get('Cookie', ''))
+        except CookieError:
+            return None
+        cookie = cookies.get(SESSION_COOKIE)
+        return cookie.value if cookie else None
 
     def read_payload(self):
         if self.headers.get_content_type() != 'application/json':
@@ -276,10 +361,13 @@ class Handler(SimpleHTTPRequestHandler):
         url = urlsplit(self.path)
         status = 200
         allowed = []
+        new_token = None
         try:
             if self.command == 'POST' and url.path == '/api':
                 # Keep existing clients working during the rollout.
                 payload = self.read_payload()
+                if payload.get('action') in ACCOUNT_ACTIONS:
+                    raise ValueError('계정 API 경로를 사용해 주세요.')
             else:
                 for method, route, action in API_ROUTES:
                     match = re.fullmatch(route, url.path)
@@ -302,12 +390,22 @@ class Handler(SimpleHTTPRequestHandler):
                         payload['rev'] = int(query.get('rev', ['-1'])[0])
                     if action == 'rank':
                         payload['value'] = query.get('mode', ['sensor'])[0]
+                elif method == 'DELETE':
+                    payload = {}
                 else:
                     payload = self.read_payload()
                 payload.update(match.groupdict(), action=action)
             with closing(sqlite3.connect(DB)) as db, db:
                 db.execute('BEGIN IMMEDIATE')
-                data = api(db, payload)
+                token = self.session_token()
+                if payload.get('action') in ACCOUNT_ACTIONS:
+                    data, new_token = account_api(db, payload['action'], payload, token)
+                    if payload['action'] == 'register':
+                        status = 201
+                else:
+                    data = api(db, payload, account_for_session(db, token))
+        except PermissionError as e:
+            status,data = 401,str(e)
         except (ValueError,TypeError) as e:
             status,data = 400,str(e)
         except sqlite3.Error:
@@ -315,6 +413,10 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(status)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Cache-Control', 'no-store')
+        if new_token is not None:
+            max_age = SESSION_TTL if new_token else 0
+            self.send_header('Set-Cookie',
+                             f'{SESSION_COOKIE}={new_token}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax')
         self.end_headers()
         self.wfile.write(json.dumps(data).encode())
 

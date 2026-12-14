@@ -5,7 +5,9 @@ import {parade,yardStart,trapPoint,lampX,gatePath,gateX,passagePoint} from './pa
 import {effect, setChaseProximity, setMood} from './audio.js'
 
 const $=s=>document.querySelector(s), map=$('#map'), modal=$('dialog')
-let run, busy=false, player, targets, pos, bounds, camera
+let run, account, busy=false, player, targets, pos, bounds, camera
+const savedRun=()=>account?account.runId:localStorage.run
+const endingKey=id=>account?'ending-'+account.username+'-'+id:'ending-'+id
 const modes={screen:'화면 입력',sensor:'센서판'}
 const characters=['주인공','태성','민재','도윤']
 const heroName=()=>run?.name||'무명'
@@ -59,7 +61,7 @@ const apiRoutes={
 }
 async function api(action,value,name){
  const [method,route]=apiRoutes[action]
- let url=route.replace('{id}',encodeURIComponent(run?.id||localStorage.run||''))
+ let url=route.replace('{id}',encodeURIComponent(run?.id||savedRun()||''))
  const options={method}
  if(method==='GET'){
   if(action==='sample')url+='?rev='+encodeURIComponent(run.rev)
@@ -75,7 +77,8 @@ async function api(action,value,name){
 }
 async function go(a='next',v,n){
  run=await api(a,v,n)
- localStorage.run=run.id
+ if(account)account.runId=run.id
+ else localStorage.run=run.id
  modal.close();render()
 }
 function panel(title){
@@ -200,6 +203,70 @@ async function rank(mode='sensor'){
  if(!rows.length)node(modal,'p','아직 탈출한 사람이 없습니다.')
  closeButton()
 }
+async function accountRequest(path,method='GET',credentials){
+ const options={method}
+ if(credentials){
+  options.headers={'Content-Type':'application/json'}
+  options.body=JSON.stringify(credentials)
+ }
+ const response=await fetch(path,options)
+ const data=await response.json()
+ if(!response.ok)throw Error(data)
+ return data
+}
+function accountDialog(register){
+ const title=register?'회원가입':'로그인'
+ panel(title)
+ modal.className='start-dialog'
+ const form=node(modal,'form','','start-form')
+ const usernameLabel=node(form,'label','아이디')
+ usernameLabel.htmlFor='account-username'
+ const username=node(form,'input')
+ username.id='account-username'
+ username.name='username'
+ username.autocomplete='username'
+ username.pattern='[a-zA-Z0-9_]{3,24}'
+ username.title='영문, 숫자, 밑줄 3~24자'
+ username.required=true
+ username.maxLength=24
+ const passwordLabel=node(form,'label','비밀번호')
+ passwordLabel.htmlFor='account-password'
+ const password=node(form,'input')
+ password.id='account-password'
+ password.name='password'
+ password.type='password'
+ password.autocomplete=register?'new-password':'current-password'
+ password.minLength=8
+ password.maxLength=128
+ password.required=true
+ if(register)node(form,'small','아이디는 영문·숫자·밑줄 3~24자, 비밀번호는 8~128자로 입력하세요.')
+ const feedback=node(form,'p','','form-feedback')
+ feedback.setAttribute('role','alert')
+ const actions=node(form,'div','','start-actions')
+ const submit=node(actions,'button',title,'primary')
+ submit.type='submit'
+ button(actions,'닫기',()=>modal.close()).type='button'
+ form.onsubmit=async event=>{
+  event.preventDefault()
+  if(busy)return
+  busy=true
+  submit.disabled=true
+  feedback.textContent=''
+  try{
+   account=await accountRequest(register?'/api/accounts':'/api/session','POST',{
+    username:username.value,password:password.value
+   })
+   modal.close()
+   menu()
+  }catch(error){
+   feedback.textContent=error.message
+  }finally{
+   busy=false
+   submit.disabled=false
+  }
+ }
+ username.focus()
+}
 function menu(){
  run=null;setMood('quiet');scene('yard','마지막 빛')
  map.classList.add('title-map')
@@ -210,12 +277,24 @@ function menu(){
  node(cover,'h1','ECLIPSE')
  const list=node(cover,'div','','menu-list')
  button(list,'새 게임',newGame)
- button(list,'이어하기',()=>go('load')).disabled=!localStorage.run
+ button(list,'이어하기',()=>go('load')).disabled=!savedRun()
  button(list,'탈출 기록',()=>rank())
  button(list,'설정',settings)
+ const accountActions=node(cover,'div','','account-actions')
+ if(account){
+  node(accountActions,'span',account.username)
+  button(accountActions,'로그아웃',async()=>{
+   await accountRequest('/api/session','DELETE')
+   account=null
+   menu()
+  })
+ }else{
+  button(accountActions,'로그인',()=>accountDialog(false))
+  button(accountActions,'회원가입',()=>accountDialog(true))
+ }
  const stamps=node(cover,'div','','stamps')
  for(const [id,[,label]] of Object.entries(endings)){
-  if(localStorage['ending-'+id])node(stamps,'span',label)
+  if(localStorage[endingKey(id)])node(stamps,'span',label)
  }
 }
 $('#home').onclick=()=>{if(!busy)menu()}
@@ -965,7 +1044,7 @@ function gateFeed(frozen){
  }
 }
 function showEnding(id){
- localStorage['ending-'+id]='1'
+ localStorage[endingKey(id)]='1'
  const [tag,title]=endings[id]
  let pages
  if(id==='true'){
@@ -1232,4 +1311,4 @@ function render(){
   say('민재','야, 손전등 아직 있지? 우리 셋 발밑 좀 비춰 줘. 아까 점호 때처럼.',next('손전등 들기'))
  }else shadows()
 }
-menu()
+accountRequest('/api/session').then(session=>{account=session}).catch(()=>{}).finally(menu)
