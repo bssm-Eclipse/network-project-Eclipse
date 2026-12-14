@@ -64,7 +64,10 @@ class Sensors(unittest.TestCase):
         epilogue = step(sprint, 'escape-yard')
         self.assertEqual(epilogue['scene'], 'true-epilogue')
         self.assertFalse(server.api(db, {'action':'rank', 'value':'sensor'}))
-        ending = step(epilogue, 'next')
+        signal = step(epilogue, 'next')
+        self.assertEqual(signal['scene'], 'true-signal')
+        self.assertFalse(server.api(db, {'action':'rank', 'value':'sensor'}))
+        ending = step(signal, 'next')
         self.assertEqual(ending['scene'], 'true')
         self.assertEqual(ending['ms'], epilogue['ms'])
         self.assertEqual(server.api(db, {'action':'rank', 'value':'sensor'}),
@@ -83,8 +86,11 @@ class Sensors(unittest.TestCase):
                 db.execute('INSERT INTO scores VALUES (?,?,?,?)',
                            (run['id'], run['name'], run['mode'], run['ms']))
             db.execute('INSERT INTO runs VALUES (?,?)', (run['id'], server.json.dumps(run)))
-            self.assertEqual(server.api(db, {'id':scene, 'rev':0, 'action':'next'})['scene'],
-                             expected)
+            interlude = server.api(db, {'id':scene, 'rev':0, 'action':'next'})
+            loaded = server.api(db, {'id':scene, 'action':'load'})
+            self.assertEqual(loaded, interlude)
+            ending = server.api(db, {'id':scene, 'rev':loaded['rev'], 'action':'next'})
+            self.assertEqual(ending['scene'], expected)
         self.assertEqual(server.api(db, {'action':'rank', 'value':'sensor'}),
                          [('true-epilogue', 312)])
 

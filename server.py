@@ -19,9 +19,10 @@ NEXT = {'news': 'eclipse', 'eclipse': 'room', 'hall': 'inspect',
         'inspect': 'chase', 'voice': 'dorm', 'dorm': 'briefing',
         'briefing': 'duty', 'duty-answered': 'rollcall', 'rollcall-clear': 'choose',
         'yard': 'compare', 'double': 'theft', 'theft': 'replacement',
-        'replacement': 'hidden-gate', 'hidden-gate': 'hidden',
-        'yard-reveal': 'yard-chase', 'true-epilogue': 'true',
-        'bad-accusation': 'bad-blackout', 'bad-blackout': 'bad-radio', 'bad-radio': 'bad'}
+        'replacement': 'hidden-gate', 'hidden-gate': 'hidden-store', 'hidden-store': 'hidden',
+        'yard-reveal': 'yard-chase', 'true-epilogue': 'true-signal', 'true-signal': 'true',
+        'bad-accusation': 'bad-blackout', 'bad-blackout': 'bad-radio', 'bad-radio': 'bad-monitor',
+        'bad-monitor': 'bad'}
 ENDS = ('true', 'hidden', 'bad')
 SENSOR_SCENES = {*PATTERNS, 'rollcall', 'duty', 'compare', 'accuse'}
 

@@ -183,6 +183,8 @@ async function test(){
     assert.equal(await page.locator('#who').textContent(),'대역')
     assert(await page.locator('#portrait').isVisible())
     await click('문이 닫힌다','출입 기록을 덮는다')
+    await page.locator('#map[data-scene=store] .sprite').waitFor()
+    await click('문을 세 번 두드린다')
    }else{
     await click('정비 필름','덮개 메모','조명 잠금')
     const mirrored=state.film.match(/.../g).map(row=>[...row].reverse().join('')).join('')
@@ -223,9 +225,15 @@ async function test(){
      await page.locator('.opening.shut').waitFor({state:'attached'})
      await page.getByRole('img',{name,exact:true}).waitFor()
      await click('새벽길을 따라간다')
+     await page.locator('.receiver').waitFor()
+     await page.reload()
+     await click('이어하기','송신 버튼을 누른다')
      assert.match(await page.locator('#map .cover p').textContent(),/^김준호 · /)
     }else{
      await click('뒤를 돌아본다','무전을 잡는다','녹음이 끝난다')
+     await page.locator('.gate-feed').waitFor()
+     assert.equal(await page.locator('.gate-feed .sprite').count(),3)
+     await click('마지막 프레임을 본다')
     }
    }
    await page.getByText(end+' ENDING').waitFor()

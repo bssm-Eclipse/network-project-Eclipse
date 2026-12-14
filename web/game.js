@@ -911,21 +911,84 @@ function followChase(dt){
  at(chase.stranger,chase.x,chase.yard?gatePath(chase.x,chase.y):chase.y)
 }
 const endings={
- true:['TRUE ENDING','마지막 빛','울타리 밖으로 세 사람의 그림자가 길게 늘어졌다. 모두 발을 멈췄다. 이번엔 그림자도 동시에 멈췄다.'],
- bad:['BAD ENDING','잘못된 그림자','새벽까지 응답한 사람은 없었다. 녹음 끝에는 우리 셋이 동시에 문을 두드리는 소리만 남았다.'],
- hidden:['HIDDEN ENDING','대역','출입 기록에는 셋이 살아 돌아왔다고 적혔다. 아무도 내 이름을 실종자 명단에 올리지 않았다.']
+ true:['TRUE ENDING','마지막 빛'],
+ bad:['BAD ENDING','잘못된 그림자'],
+ hidden:['HIDDEN ENDING','대역']
+}
+function survivors(){
+ scene('passage','옆 통로 밖')
+ for(const [name,x,y] of [['태성',34,68],['민재',42,76],['주인공',56,72]]){
+  const sprite=characterSprite(name,x,y,'left')
+  sprite.classList.add('yard-sprite')
+  castYardShadow(sprite,x,y)
+ }
+}
+function gateFeed(frozen){
+ scene('passage','옆문 감시 카메라')
+ const frame=node(map,'div','','camera gate-feed')
+ node(frame,'b',frozen?'Ⅱ　05:17:04':'● REC　05:17:03')
+ for(const [i,x] of [30,50,70].entries()){
+  const figure=characterSprite('주인공',x,75,'down')
+  figure.setAttribute('aria-label','주인공과 얼굴이 같은 형체')
+  frame.append(figure)
+  if(frozen)figure.classList.add('faceless')
+  else figure.style.animationDelay=i*.3+'s'
+ }
+}
+function showEnding(id){
+ localStorage['ending-'+id]='1'
+ const [tag,title]=endings[id]
+ let pages
+ if(id==='true'){
+  survivors()
+  effect('radio')
+  pages=[
+   heroSpeech('도윤아, 그 문 열지 마.'),
+   '송신 버튼에서 손을 뗐다. 어젯밤 라디오에서 들은 말이었다.',
+   speech('도윤 · 무전','…너 왜 거기서 말해? 지금 내 옆에서 자고 있잖아.','도윤'),
+   heroSpeech('내 말 들리지? 아침에 점호 소리 나도 문 열지 마. 나부터 깨워.'),
+   speech('도윤 · 무전','알았어. 근데 너 잠버릇 진짜 고약하다.','도윤'),
+   '웃음이 새어 나왔다. 도윤이 늘 하던 말이다. 철문 너머로 해가 뜰 때까지 셋이서 무전기를 돌려 들었다.'
+  ]
+ }else if(id==='hidden'){
+  scene('passage','경계 초소')
+  const copy=characterSprite('주인공',74,76,'down')
+  copy.setAttribute('aria-label','대역')
+  castYardShadow(copy,74,76)
+  const log=node(map,'div','','exit-log')
+  node(log,'strong','야간 출입 대장')
+  for(const name of ['태성','민재',heroName()])node(log,'div',name)
+  node(log,'b','전원 복귀')
+  effect('knock')
+  pages=[
+   '세 번 두드렸다. 문 반대편에서 똑같이 세 번이 돌아왔다.',
+   speech('당직병 · 무전','창고 쪽에 누구 남아 있나?'),
+   speech('대역','저예요. 아까 제가 두드린 거예요. 지금은 나왔습니다.','주인공'),
+   '당직병이 내 이름 옆에 복귀 도장을 찍었다. 창고 앞까지 왔던 발소리가 멀어졌다.',
+   '한 번 더 두드려 봤다. 이번엔 두 번만. 밖에서 한 번을 마저 채워 줬다.'
+  ]
+ }else{
+  gateFeed(true)
+  effect('blackout')
+  pages=[
+   '화면을 한 칸 넘겼다. 세 사람의 입이 동시에 벌어졌다.',
+   speech('옆문 마이크',heroName()+'입니다. 문 좀 열어 주세요.'),
+   '같은 시각, 연병장 무전에는 내가 목이 쉬도록 외치는 소리가 남아 있었다.',
+   heroSpeech('열지 마세요! 저희 아직 연병장에 있어요!',' · 무전'),
+   '당직병은 끝내 문을 열지 않았다. 해가 뜬 뒤 수색대가 주운 무전기에는 민재의 뜯긴 소매가 묶여 있었다.'
+  ]
+ }
+ const cover=node(map,'div','','cover finale finale-'+id)
+ node(cover,'small',tag)
+ node(cover,'h2',title)
+ if(id==='true')node(cover,'p',heroName()+' · '+format(run.ms))
+ tell(pages,['처음 화면',menu],['탈출 기록',()=>rank(run.mode)])
 }
 function render(){
  const s=run.scene,next=label=>[label,()=>go()]
- setMood(endings[s]?'aftermath':['hall','inspect','chase','double','theft','replacement','compare','accuse'].includes(s)?'uneasy':'quiet')
+ setMood(endings[s]?'aftermath':['hall','inspect','chase','double','theft','replacement','compare','accuse','hidden-store','bad-monitor'].includes(s)?'uneasy':'quiet')
  if(endings[s]){
-  localStorage['ending-'+s]='1'
-  const [tag,title,text]=endings[s]
-  scene(s==='bad'?'yard':'passage','종료')
-  const cover=node(map,'div','','cover')
-  node(cover,'small',tag);node(cover,'h2',title)
-  if(s==='true')node(cover,'p',heroName()+' · '+format(run.ms))
-  narrate(text,['처음 화면',menu],['탈출 기록',()=>rank(run.mode)])
+  showEnding(s)
  }else if(s==='news'||s==='eclipse'){
   scene('room','00　붉은 예보')
   effect(s==='news'?'radio':'blackout')
@@ -1048,8 +1111,20 @@ function render(){
   characterSprite('태성',35,67,'left')
   tell([
    speech('당직병','셋 맞지? 여기 이름 적고 가.'),
-   '내 이름이 적힌다. 서명을 끝낸 대역이 잠긴 창고 쪽으로 고개를 돌린다. 내 그림자는 그 발에 붙은 채 움직인다.'
+   speech('대역',heroName()+'입니다. 펜 좀 빌릴게요.','주인공'),
+   '왼손으로 내 이름을 쓴다. 나는 평생 오른손으로 썼는데.'
   ],next('출입 기록을 덮는다'))
+ }else if(s==='hidden-store'){
+  scene('store','물품창고 안')
+  characterSprite('주인공',48,78,'up')
+  node(map,'div','','locked-store')
+  effect('step')
+  tell([
+   '문 밑으로 손전등 불빛이 들어온다. 손을 뻗어 봐도 바닥에 그림자가 생기지 않는다.',
+   heroSpeech('민재야! 나 여기 있어!'),
+   '밖에서 군화가 멈춘다. 문에 귀를 댄 채, 우리끼리 쓰던 신호를 떠올렸다.',
+   '불침번이 교대하러 오면 세 번. 안에서 세 번을 돌려주면 문을 연다.'
+  ],next('문을 세 번 두드린다'))
  }else if(s==='yard-reveal'){
   yardScene()
   const index=lineup().indexOf('도윤')
@@ -1065,17 +1140,28 @@ function render(){
  }else if(s==='yard-chase'||s==='yard-sprint'){
   yardPreparation()
  }else if(s==='true-epilogue'){
-  scene('passage','옆 통로 밖')
-  const group=[['태성',34,68],['민재',42,76],['주인공',56,72]]
-  for(const [name,x,y] of group){
-   const sprite=characterSprite(name,x,y,'left')
-   sprite.classList.add('yard-sprite')
-   castYardShadow(sprite,x,y)
-  }
+  survivors()
   tell([
    speech('태성','문 잠갔어. 야, 우리 잠깐만 앉았다 가자. 나 다리가 자꾸 풀려.'),
-   '철문 너머에서 도윤의 목소리가 한 번 더 이름을 부른다. 이번엔 아무도 대답하지 않는다.'
+   '태성이 주저앉았다. 길 위에 늘어진 그림자도 따라 앉았다.',
+   speech('민재','아까 복도에 쓰러져 있던 애… 도윤이었지?'),
+   speech('태성','응. 내가 걔 손 잡고 있었어. 그런데 저쪽에서 걔가 또 걸어오잖아.'),
+   '민재의 무전기에서 어제 들었던 뉴스가 흘러나왔다.'
   ],next('새벽길을 따라간다'))
+ }else if(s==='true-signal'){
+  scene('room','생활관 A　·　전날 밤')
+  const receiver=node(map,'div','','receiver')
+  node(receiver,'b','21:00')
+  node(receiver,'div','','tuner')
+  node(receiver,'small','FM　·　생활관 A')
+  effect('radio')
+  tell([
+   speech('라디오 뉴스','내일 오전 10시 30분, 부분일식이 시작됩니다.'),
+   '뉴스 뒤로 철제 침대가 삐걱거렸다. 윗자리에서 도윤이 뒤척일 때마다 나던 소리다.',
+   speech('도윤 · 무전','야, 너 라디오 켜 놓고 자냐?','도윤'),
+   speech('민재','잠깐. 그거 어제 네가 자러 들어간 뒤잖아.'),
+   '나는 무전기를 두 손으로 감쌌다. 도윤이 아직 문을 열기 전이다.'
+  ],next('송신 버튼을 누른다'))
  }else if(s==='bad-accusation'){
   yardScene()
   tell([
@@ -1098,10 +1184,20 @@ function render(){
   scene('duty','당직실 · 마지막 녹음')
   map.classList.add('blackout')
   tell([
-   speech('무전 기록','옆문 앞에 셋 왔는데… 셋 다 이름이 같아. 문 열지 마. 안에서 불러도 열지 마!'),
-   '채널이 잠시 비었다. 마지막으로 도윤의 목소리가 들린다.',
-   speech('도윤','이제 불 꺼도 돼.')
+   heroSpeech('비상등 선이 끊어졌어요. 문 좀 열어 주세요.'),
+   speech('당직병','너희 방금 초소 앞에 왔잖아. 어디서 무전하는 거야?'),
+   speech(run.accused,'내 그림자 확인하느라 다들 등 돌렸을 때, 도윤이가 선을 뽑았어.'),
+   '같은 목소리가 조금씩 어긋나며 세 번 녹음돼 있었다.'
   ],next('녹음이 끝난다'))
+ }else if(s==='bad-monitor'){
+  gateFeed(false)
+  effect('radio')
+  tell([
+   '비상등이 꺼지고 4초 뒤. 옆문 앞에 세 사람이 서 있다.',
+   speech('당직병','한 명씩 이름 대 봐. 왼쪽부터.'),
+   '왼쪽 사람이 고개를 들었다. 가운데도, 오른쪽도. 셋 다 내 얼굴이다.',
+   '발밑을 확인하려고 화면을 밝게 했다. 끊어진 비상등 아래로는 아무것도 보이지 않았다.'
+  ],next('마지막 프레임을 본다'))
  }else if(s==='yard'){
   yardScene()
   say('민재','야, 손전등 아직 있지? 우리 셋 발밑 좀 비춰 줘. 아까 점호 때처럼.',next('손전등 들기'))

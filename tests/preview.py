@@ -10,6 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import server
 
 mask = '000000000'
+ENDINGS = {'true': ('true-epilogue', '진엔딩'), 'hidden': ('double', '히든 엔딩'),
+           'bad': ('bad-accusation', '배드 엔딩')}
 
 
 class Preview(server.Handler):
@@ -35,6 +37,9 @@ class Preview(server.Handler):
         self.send_response(200)
         if args.yard:
             body = body.replace('모의 센서  /  연습용'.encode(), '연병장 추격  /  연습용'.encode())
+        if args.ending:
+            label = ENDINGS[args.ending][1] + '  /  연습용'
+            body = body.replace('모의 센서  /  연습용'.encode(), label.encode())
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.end_headers()
         self.wfile.write(body)
@@ -44,17 +49,26 @@ if __name__ == '__main__':
     server.read_board = lambda: [100 if bit == '1' else 800 for bit in mask]
     parser = argparse.ArgumentParser()
     parser.add_argument('port', nargs='?', default=8769, type=int)
-    parser.add_argument('--yard', action='store_true', help='Start each rehearsal at the parade ground chase')
+    start = parser.add_mutually_exclusive_group()
+    start.add_argument('--ending', choices=ENDINGS, help='Rehearse an ending with a temporary save')
+    start.add_argument('--yard', action='store_true', help='Start each rehearsal at the parade ground chase')
     args = parser.parse_args()
     port = args.port
-    if args.yard:
+    if args.yard or args.ending:
         # Scoped to this loopback process and its temporary database.
         game_api = server.api
 
         def rehearse(db, payload):
             state = game_api(db, payload)
             if payload.get('action') == 'new':
-                state.update(scene='yard-chase', reserve=True)
+                if args.yard:
+                    state.update(scene='yard-chase', reserve=True)
+                else:
+                    state['scene'] = ENDINGS[args.ending][0]
+                    if args.ending == 'bad':
+                        state['accused'] = '태성'
+                    elif args.ending == 'true':
+                        state['ms'] = 0
                 db.execute('UPDATE runs SET data=? WHERE id=?', (json.dumps(state), state['id']))
             return state
 
